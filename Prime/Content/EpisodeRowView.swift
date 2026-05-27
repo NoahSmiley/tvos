@@ -7,6 +7,7 @@ final class EpisodeRowView: UIView {
     private let episode: JellyfinItem
     private let thumbImageView = UIImageView()
     private let badgeLabel = UILabel()
+    private let badgeContainer = UIView()
     private let epTitleLabel = UILabel()
     private let durationLabel = UILabel()
     private let overviewLabel = UILabel()
@@ -14,6 +15,10 @@ final class EpisodeRowView: UIView {
     private let progressFill = UIView()
     private var progressWidthConstraint: NSLayoutConstraint?
     private let bgView = UIView()
+
+    /// Filled circle + checkmark overlay in the top-right of the thumbnail
+    /// to indicate the episode is fully watched.
+    private let watchedBadge = UIImageView()
 
     private var loadTask: Task<Void, Never>?
 
@@ -58,8 +63,21 @@ final class EpisodeRowView: UIView {
         let pw = progressFill.widthAnchor.constraint(equalToConstant: 0)
         progressWidthConstraint = pw
 
+        // Watched checkmark badge overlay on the thumbnail
+        watchedBadge.image = UIImage(
+            systemName: "checkmark.circle.fill",
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 28, weight: .semibold)
+        )
+        watchedBadge.tintColor = .white
+        watchedBadge.backgroundColor = UIColor.black.withAlphaComponent(0.6)
+        watchedBadge.layer.cornerRadius = 16
+        watchedBadge.clipsToBounds = true
+        watchedBadge.contentMode = .center
+        watchedBadge.isHidden = true
+        watchedBadge.translatesAutoresizingMaskIntoConstraints = false
+        thumbImageView.addSubview(watchedBadge)
+
         // Episode badge (white pill with "E#")
-        let badgeContainer = UIView()
         badgeContainer.backgroundColor = UIColor.white.withAlphaComponent(0.9)
         badgeContainer.layer.cornerRadius = 6
         badgeContainer.translatesAutoresizingMaskIntoConstraints = false
@@ -128,6 +146,11 @@ final class EpisodeRowView: UIView {
             progressFill.bottomAnchor.constraint(equalTo: progressBar.bottomAnchor),
             pw,
 
+            watchedBadge.topAnchor.constraint(equalTo: thumbImageView.topAnchor, constant: 8),
+            watchedBadge.trailingAnchor.constraint(equalTo: thumbImageView.trailingAnchor, constant: -8),
+            watchedBadge.widthAnchor.constraint(equalToConstant: 32),
+            watchedBadge.heightAnchor.constraint(equalToConstant: 32),
+
             badgeLabel.topAnchor.constraint(equalTo: badgeContainer.topAnchor, constant: 4),
             badgeLabel.bottomAnchor.constraint(equalTo: badgeContainer.bottomAnchor, constant: -4),
             badgeLabel.leadingAnchor.constraint(equalTo: badgeContainer.leadingAnchor, constant: 10),
@@ -154,10 +177,27 @@ final class EpisodeRowView: UIView {
 
         overviewLabel.text = episode.overview
 
-        if let percentage = episode.userData?.playedPercentage, percentage > 0, percentage < 100 {
+        // Watched / in-progress visual state.
+        let isWatched = episode.userData?.played == true
+        watchedBadge.isHidden = !isWatched
+
+        // Dim watched episodes so the row reads as "behind you" at a glance.
+        let dim: CGFloat = isWatched ? 0.45 : 1.0
+        thumbImageView.alpha = dim
+        epTitleLabel.alpha = dim
+        overviewLabel.alpha = dim
+        durationLabel.alpha = dim
+        badgeContainer.alpha = dim
+
+        // Progress bar only shows for partially-watched (and never on watched).
+        if !isWatched,
+           let percentage = episode.userData?.playedPercentage,
+           percentage > 0, percentage < 100 {
             progressBar.isHidden = false
             layoutIfNeeded()
             progressWidthConstraint?.constant = (thumbWidth - 12) * CGFloat(percentage / 100.0)
+        } else {
+            progressBar.isHidden = true
         }
 
         loadTask = Task {
