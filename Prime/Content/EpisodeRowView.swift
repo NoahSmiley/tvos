@@ -125,6 +125,16 @@ final class EpisodeRowView: UIView {
         textStack.translatesAutoresizingMaskIntoConstraints = false
         bgView.addSubview(textStack)
 
+        // Use defaultHigh on the fixed thumbnail size so it yields to UIKit's
+        // temporary 0-width/height layout pass without warning. It still wins
+        // against any normal-priority sibling once the row gets its real size.
+        let thumbW = thumbImageView.widthAnchor.constraint(equalToConstant: thumbWidth)
+        thumbW.priority = .defaultHigh
+        let thumbH = thumbImageView.heightAnchor.constraint(equalToConstant: thumbHeight)
+        thumbH.priority = .defaultHigh
+        let thumbBottom = thumbImageView.bottomAnchor.constraint(equalTo: bgView.bottomAnchor, constant: -16)
+        thumbBottom.priority = .defaultHigh
+
         NSLayoutConstraint.activate([
             bgView.topAnchor.constraint(equalTo: topAnchor),
             bgView.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -133,9 +143,9 @@ final class EpisodeRowView: UIView {
 
             thumbImageView.leadingAnchor.constraint(equalTo: bgView.leadingAnchor, constant: 16),
             thumbImageView.topAnchor.constraint(equalTo: bgView.topAnchor, constant: 16),
-            thumbImageView.bottomAnchor.constraint(equalTo: bgView.bottomAnchor, constant: -16),
-            thumbImageView.widthAnchor.constraint(equalToConstant: thumbWidth),
-            thumbImageView.heightAnchor.constraint(equalToConstant: thumbHeight),
+            thumbBottom,
+            thumbW,
+            thumbH,
 
             progressBar.bottomAnchor.constraint(equalTo: thumbImageView.bottomAnchor),
             progressBar.leadingAnchor.constraint(equalTo: thumbImageView.leadingAnchor, constant: 6),
