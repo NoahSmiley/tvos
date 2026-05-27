@@ -3,7 +3,6 @@ import UIKit
 final class DetailViewController: UIViewController {
 
     private let item: JellyfinItem
-    private let bgColor = AppTheme.background
 
     private let backdropImageView = UIImageView()
     private let bottomGradient = CAGradientLayer()
@@ -40,7 +39,11 @@ final class DetailViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = bgColor
+        view.backgroundColor = AppTheme.background
+        observeBackgroundTheme { [weak self] color in
+            self?.view.backgroundColor = color
+            self?.solidBackground.backgroundColor = color
+        }
         setupBackdrop()
         setupScrollView()
         buildContent()
@@ -69,7 +72,7 @@ final class DetailViewController: UIViewController {
             backdropImageView.heightAnchor.constraint(equalTo: view.heightAnchor, multiplier: 0.75)
         ])
 
-        let bg = bgColor.cgColor
+        let bg = AppTheme.background.cgColor
         let clear = UIColor.clear.cgColor
 
         bottomGradient.colors = [clear, UIColor(white: 0.04, alpha: 0.2).cgColor, bg]
@@ -103,14 +106,14 @@ final class DetailViewController: UIViewController {
         ])
 
         // Solid background that covers everything below the hero area
-        solidBackground.backgroundColor = bgColor
+        solidBackground.backgroundColor = AppTheme.background
         solidBackground.clipsToBounds = false
         solidBackground.translatesAutoresizingMaskIntoConstraints = false
         scrollView.addSubview(solidBackground)
 
         // Vignette gradient at top of solid background (fades from transparent to bgColor)
         let topVignette = CAGradientLayer()
-        topVignette.colors = [UIColor.clear.cgColor, bgColor.cgColor]
+        topVignette.colors = [UIColor.clear.cgColor, AppTheme.background.cgColor]
         topVignette.locations = [0.0, 1.0]
         topVignette.frame = CGRect(x: 0, y: -120, width: 3000, height: 120)
         solidBackground.layer.addSublayer(topVignette)

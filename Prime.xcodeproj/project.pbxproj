@@ -81,6 +81,8 @@
 		A1000062 /* PrimeMigration.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000062 /* PrimeMigration.swift */; };
 		A1000063 /* Secrets.plist in Resources */ = {isa = PBXBuildFile; fileRef = B1000063 /* Secrets.plist */; };
 		A1000064 /* UIView+LiveTVCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000064 /* UIView+LiveTVCards.swift */; };
+		A1000065 /* BackgroundTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000065 /* BackgroundTheme.swift */; };
+		A1000066 /* UIViewController+Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000066 /* UIViewController+Theme.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -160,6 +162,8 @@
 		B1000062 /* PrimeMigration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrimeMigration.swift; sourceTree = "<group>"; };
 		B1000063 /* Secrets.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Secrets.plist; sourceTree = "<group>"; };
 		B1000064 /* UIView+LiveTVCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UIView+LiveTVCards.swift"; sourceTree = "<group>"; };
+		B1000065 /* BackgroundTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundTheme.swift; sourceTree = "<group>"; };
+		B1000066 /* UIViewController+Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UIViewController+Theme.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -202,6 +206,7 @@
 			isa = PBXGroup;
 			children = (
 				B1000064 /* UIView+LiveTVCards.swift */,
+				B1000066 /* UIViewController+Theme.swift */,
 			);
 			path = Extensions;
 			sourceTree = "<group>";
@@ -347,6 +352,7 @@
 				B1000060 /* PrimeKeys.swift */,
 				B1000061 /* PrimeConfig.swift */,
 				B1000062 /* PrimeMigration.swift */,
+				B1000065 /* BackgroundTheme.swift */,
 			);
 			path = Utils;
 			sourceTree = "<group>";
@@ -493,6 +499,8 @@
 				A1000061 /* PrimeConfig.swift in Sources */,
 				A1000062 /* PrimeMigration.swift in Sources */,
 				A1000064 /* UIView+LiveTVCards.swift in Sources */,
+				A1000065 /* BackgroundTheme.swift in Sources */,
+				A1000066 /* UIViewController+Theme.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

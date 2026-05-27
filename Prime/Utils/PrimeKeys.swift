@@ -22,4 +22,5 @@ enum PrimeKeys {
     static let posterSelections  = "prime.posterSelections"
     static let favoriteChannels  = "prime.favoriteChannels"
     static let recentChannels    = "prime.recentChannels"
+    static let backgroundTheme   = "prime.backgroundTheme"
 }

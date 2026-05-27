@@ -103,6 +103,38 @@ final class SettingsViewController: UIViewController {
         spacer2.heightAnchor.constraint(equalToConstant: 40).isActive = true
         stackView.addArrangedSubview(spacer2)
 
+        // Appearance Section
+        addSectionHeader("Appearance")
+
+        let theme = BackgroundTheme.current
+        var themeConfig = UIButton.Configuration.plain()
+        themeConfig.title = "  Background: \(theme.title)"
+        themeConfig.baseForegroundColor = .white
+        themeConfig.background.backgroundColor = UIColor.white.withAlphaComponent(0.08)
+        themeConfig.background.cornerRadius = 14
+        themeConfig.contentInsets = NSDirectionalEdgeInsets(top: 16, leading: 20, bottom: 16, trailing: 20)
+        themeConfig.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attr in
+            var attr = attr
+            attr.font = AppTheme.font(26, weight: .semibold)
+            return attr
+        }
+        let themeButton = UIButton(configuration: themeConfig)
+        themeButton.contentHorizontalAlignment = .left
+        themeButton.addTarget(self, action: #selector(themeTapped), for: .primaryActionTriggered)
+        stackView.addArrangedSubview(themeButton)
+
+        let themeDesc = UILabel()
+        themeDesc.text = "Pick a shade for the app background. Applies immediately."
+        themeDesc.font = AppTheme.font(20)
+        themeDesc.textColor = UIColor(white: 0.5, alpha: 1)
+        themeDesc.numberOfLines = 0
+        stackView.addArrangedSubview(themeDesc)
+
+        // Spacer
+        let spacer3 = UIView()
+        spacer3.heightAnchor.constraint(equalToConstant: 40).isActive = true
+        stackView.addArrangedSubview(spacer3)
+
         // IPTV Section
         let xtHost = URL(string: PrimeConfig.shared.xtreamServerURL)?.host
             ?? PrimeConfig.shared.xtreamServerURL
@@ -156,6 +188,27 @@ final class SettingsViewController: UIViewController {
             let title = isCurrent ? "\(quality.title)  ✓" : quality.title
             alert.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
                 quality.save()
+                self?.stackView.arrangedSubviews.forEach { $0.removeFromSuperview() }
+                self?.setupUI()
+            })
+        }
+
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        present(alert, animated: true)
+    }
+
+    @objc private func themeTapped() {
+        let alert = UIAlertController(
+            title: "Background Color",
+            message: "Pick a shade. The change applies right away across the app.",
+            preferredStyle: .actionSheet
+        )
+
+        for theme in BackgroundTheme.allCases {
+            let isCurrent = theme == BackgroundTheme.current
+            let title = isCurrent ? "\(theme.title)  ✓" : "\(theme.title)  \(theme.hex)"
+            alert.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
+                theme.save()
                 self?.stackView.arrangedSubviews.forEach { $0.removeFromSuperview() }
                 self?.setupUI()
             })

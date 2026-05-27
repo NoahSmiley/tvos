@@ -18,6 +18,7 @@ final class SearchViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = AppTheme.background
+        observeBackgroundTheme { [weak self] color in self?.view.backgroundColor = color }
 
         searchController.searchResultsUpdater = self
         searchController.obscuresBackgroundDuringPresentation = false

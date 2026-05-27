@@ -3,7 +3,6 @@ import UIKit
 final class CollectionViewController: UIViewController {
 
     private let item: JellyfinItem
-    private let bgColor = AppTheme.background
 
     private let backdropImageView = UIImageView()
     private let bottomGradient = CAGradientLayer()
@@ -30,7 +29,11 @@ final class CollectionViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = bgColor
+        view.backgroundColor = AppTheme.background
+        observeBackgroundTheme { [weak self] color in
+            self?.view.backgroundColor = color
+            self?.solidBackground.backgroundColor = color
+        }
         setupBackdrop()
         setupScrollView()
         buildContent()
@@ -63,7 +66,7 @@ final class CollectionViewController: UIViewController {
         tintOverlay.alpha = 0.3
         backdropImageView.addSubview(tintOverlay)
 
-        let bg = bgColor.cgColor
+        let bg = AppTheme.background.cgColor
         let clear = UIColor.clear.cgColor
         bottomGradient.colors = [clear, UIColor(white: 0.04, alpha: 0.6).cgColor, bg]
         bottomGradient.locations = [0.0, 0.5, 1.0]
@@ -95,13 +98,13 @@ final class CollectionViewController: UIViewController {
             scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
 
-        solidBackground.backgroundColor = bgColor
+        solidBackground.backgroundColor = AppTheme.background
         solidBackground.clipsToBounds = false
         solidBackground.translatesAutoresizingMaskIntoConstraints = false
         scrollView.addSubview(solidBackground)
 
         let topVignette = CAGradientLayer()
-        topVignette.colors = [UIColor.clear.cgColor, bgColor.cgColor]
+        topVignette.colors = [UIColor.clear.cgColor, AppTheme.background.cgColor]
         topVignette.locations = [0.0, 1.0]
         topVignette.frame = CGRect(x: 0, y: -120, width: 3000, height: 120)
         solidBackground.layer.addSublayer(topVignette)

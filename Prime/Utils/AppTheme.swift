@@ -7,8 +7,9 @@ enum AppTheme {
 
     // MARK: - Colors (mirrors --a-* tokens on athion.me)
 
-    /// Background. Same as athion.me #060606.
-    static let background = UIColor(white: 0.024, alpha: 1)            // #060606
+    /// Background. User-selectable shade of grey via Settings →
+    /// `BackgroundTheme`. Default `#060606` matches athion.me.
+    static var background: UIColor { BackgroundTheme.current.color }
 
     /// Elevated surface (sheets, modals, cards).
     static let surface = UIColor(white: 0.039, alpha: 1)               // #0a0a0a
