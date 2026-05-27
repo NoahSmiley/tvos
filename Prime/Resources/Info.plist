@@ -21,19 +21,38 @@
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<!--
-	  ATS is fully open because the Xtream IPTV provider serves its API,
-	  channel logos (picons), and stream segments from a sprawling pool of
-	  raw-IP HTTP backends that change without notice — there's no static
-	  list of hosts to enumerate. We pair that with NSAllowsLocalNetworking
-	  to keep the LAN Jellyfin path explicit, even though it's a no-op when
-	  ArbitraryLoads is on.
+	  ATS policy — App-Store-safe configuration.
+
+	  - NSAllowsLocalNetworking: Jellyfin LAN path (http://192.168.x.x).
+	  - NSAllowsArbitraryLoadsInMedia: AVPlayer plays HLS/TS streams from
+	    IPTV providers whose backend hosts are raw IPs that change. Apple
+	    explicitly carves this out for media playback; review accepts it
+	    with a media-app justification in the App Privacy details.
+	  - NSExceptionDomains: the Xtream control plane (player_api.php) and
+	    a known picon CDN. Add more hosts here as you encounter them in
+	    logs rather than reaching for a blanket NSAllowsArbitraryLoads.
 	-->
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<key>NSAllowsArbitraryLoads</key>
-		<true/>
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
+		<key>NSAllowsArbitraryLoadsInMedia</key>
+		<true/>
+		<key>NSExceptionDomains</key>
+		<dict>
+			<key>trxdnscloud.ru</key>
+			<dict>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+				<key>NSIncludesSubdomains</key>
+				<true/>
+			</dict>
+			<key>51.158.145.100</key>
+			<dict>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+			</dict>
+		</dict>
 	</dict>
 	<key>UIAppFonts</key>
 	<array>

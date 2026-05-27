@@ -236,9 +236,36 @@ final class LiveTVViewController: UIViewController {
                 // Step 4: Load EPG for all channels
                 loadEPGForAllChannels()
             } catch {
+                print("[LiveTV] loadAllData: \(error)")
                 removeSkeleton()
+                showInlineError(error)
             }
         }
+    }
+
+    /// Render an inline error message in the content stack so a failed
+    /// Live TV load isn't a silent empty screen.
+    private func showInlineError(_ error: Error) {
+        let wrapper = UIView()
+        wrapper.translatesAutoresizingMaskIntoConstraints = false
+
+        let label = UILabel()
+        label.text = "Couldn't load channels.\n\(error.localizedDescription)"
+        label.font = AppTheme.font(22)
+        label.textColor = AppTheme.error
+        label.numberOfLines = 0
+        label.textAlignment = .center
+        label.translatesAutoresizingMaskIntoConstraints = false
+        wrapper.addSubview(label)
+
+        NSLayoutConstraint.activate([
+            label.topAnchor.constraint(equalTo: wrapper.topAnchor, constant: 24),
+            label.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: 48),
+            label.trailingAnchor.constraint(equalTo: wrapper.trailingAnchor, constant: -48),
+            label.bottomAnchor.constraint(equalTo: wrapper.bottomAnchor, constant: -24)
+        ])
+        contentStack.addArrangedSubview(wrapper)
+        sectionViews.append(wrapper)
     }
 
     private func buildSections(categories: [XtreamCategory], streams: [XtreamStream]) {

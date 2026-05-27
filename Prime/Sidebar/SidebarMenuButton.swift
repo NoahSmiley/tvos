@@ -48,12 +48,21 @@ final class SidebarMenuButton: UIButton {
         iconLeadingConstraint.isActive = true
         iconCenterXConstraint.isActive = false
 
+        // The icon's fixed 36x36 size needs to yield to UIKit's temporary
+        // 0-width layout pass (which fires before the parent sidebar gives
+        // the button its real width). .defaultHigh holds against any normal-
+        // priority sibling but bows to the temp pass without warning.
+        let iconW = iconView.widthAnchor.constraint(equalToConstant: 36)
+        iconW.priority = .defaultHigh
+        let iconH = iconView.heightAnchor.constraint(equalToConstant: 36)
+        iconH.priority = .defaultHigh
+
         NSLayoutConstraint.activate([
             heightAnchor.constraint(equalToConstant: 64),
 
             iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
-            iconView.widthAnchor.constraint(equalToConstant: 36),
-            iconView.heightAnchor.constraint(equalToConstant: 36),
+            iconW,
+            iconH,
 
             titleLabel2.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 16),
             titleLabel2.centerYAnchor.constraint(equalTo: centerYAnchor),
