@@ -29,6 +29,11 @@ final class PlayerViewController: AVPlayerViewController {
     private var positionTimer: Timer?
     private var statusObserver: NSKeyValueObservation?
 
+    /// Stable per-playback session ID. Jellyfin uses this to correlate
+    /// Start/Progress/Stopped reports and persist resume position. Generated
+    /// once per PlayerViewController instance and passed in every report.
+    private let playSessionId = UUID().uuidString
+
     init(streamURL: URL, itemId: String?, title: String, startPositionTicks: Int64) {
         self.streamURL = streamURL
         self.itemId = itemId
@@ -179,7 +184,13 @@ final class PlayerViewController: AVPlayerViewController {
         }
 
         if let itemId {
-            Task { await JellyfinAPI.shared.reportPlaybackStart(itemId: itemId, positionTicks: startPositionTicks) }
+            let sid = playSessionId
+            let ticks = startPositionTicks
+            Task {
+                await JellyfinAPI.shared.reportPlaybackStart(
+                    itemId: itemId, positionTicks: ticks, playSessionId: sid
+                )
+            }
         }
 
         reportTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
@@ -202,8 +213,12 @@ final class PlayerViewController: AVPlayerViewController {
 
         if let itemId {
             let ticks = currentPositionTicks()
+            let sid = playSessionId
+            print("[Player] Stop \(itemId) at \(ticks / 10_000_000)s session=\(sid)")
             Task {
-                await JellyfinAPI.shared.reportPlaybackStopped(itemId: itemId, positionTicks: ticks)
+                await JellyfinAPI.shared.reportPlaybackStopped(
+                    itemId: itemId, positionTicks: ticks, playSessionId: sid
+                )
                 await MainActor.run {
                     NotificationCenter.default.post(
                         name: .playbackStateChanged,
@@ -219,7 +234,12 @@ final class PlayerViewController: AVPlayerViewController {
         guard let itemId else { return }
         let ticks = currentPositionTicks()
         let isPaused = player?.rate == 0
-        Task { await JellyfinAPI.shared.reportPlaybackProgress(itemId: itemId, positionTicks: ticks, isPaused: isPaused) }
+        let sid = playSessionId
+        Task {
+            await JellyfinAPI.shared.reportPlaybackProgress(
+                itemId: itemId, positionTicks: ticks, isPaused: isPaused, playSessionId: sid
+            )
+        }
     }
 
     private func currentPositionTicks() -> Int64 {

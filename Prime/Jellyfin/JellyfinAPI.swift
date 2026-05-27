@@ -320,20 +320,65 @@ final class JellyfinAPI {
         return getHLSRemuxURL(itemId: itemId)
     }
 
-    func reportPlaybackStart(itemId: String, positionTicks: Int64 = 0) async {
-        let body: [String: Any] = ["ItemId": itemId, "PositionTicks": positionTicks]
+    /// Jellyfin's playback-tracking endpoints require a stable PlaySessionId,
+    /// the MediaSourceId being played, and a PlayMethod ("Transcode" for our
+    /// HLS path). Without these the server logs the activity but does NOT
+    /// persist UserData.PlaybackPositionTicks on the item, which breaks
+    /// resume + Continue Watching + NextUp.
+    ///
+    /// The caller (PlayerViewController) generates a UUID per playback and
+    /// passes it through all three Start/Progress/Stopped calls.
+    func reportPlaybackStart(
+        itemId: String,
+        positionTicks: Int64 = 0,
+        playSessionId: String,
+        mediaSourceId: String? = nil
+    ) async {
+        let body: [String: Any] = [
+            "ItemId":        itemId,
+            "MediaSourceId": mediaSourceId ?? itemId,
+            "PositionTicks": positionTicks,
+            "PlaySessionId": playSessionId,
+            "PlayMethod":    "Transcode",
+            "CanSeek":       true
+        ]
         do { try await post(path: "Sessions/Playing", body: body) }
         catch { print("[Jellyfin] reportPlaybackStart failed: \(error)") }
     }
 
-    func reportPlaybackProgress(itemId: String, positionTicks: Int64, isPaused: Bool) async {
-        let body: [String: Any] = ["ItemId": itemId, "PositionTicks": positionTicks, "IsPaused": isPaused]
+    func reportPlaybackProgress(
+        itemId: String,
+        positionTicks: Int64,
+        isPaused: Bool,
+        playSessionId: String,
+        mediaSourceId: String? = nil
+    ) async {
+        let body: [String: Any] = [
+            "ItemId":        itemId,
+            "MediaSourceId": mediaSourceId ?? itemId,
+            "PositionTicks": positionTicks,
+            "IsPaused":      isPaused,
+            "PlaySessionId": playSessionId,
+            "PlayMethod":    "Transcode",
+            "CanSeek":       true,
+            "EventName":     "timeupdate"
+        ]
         do { try await post(path: "Sessions/Playing/Progress", body: body) }
         catch { print("[Jellyfin] reportPlaybackProgress failed: \(error)") }
     }
 
-    func reportPlaybackStopped(itemId: String, positionTicks: Int64) async {
-        let body: [String: Any] = ["ItemId": itemId, "PositionTicks": positionTicks]
+    func reportPlaybackStopped(
+        itemId: String,
+        positionTicks: Int64,
+        playSessionId: String,
+        mediaSourceId: String? = nil
+    ) async {
+        let body: [String: Any] = [
+            "ItemId":        itemId,
+            "MediaSourceId": mediaSourceId ?? itemId,
+            "PositionTicks": positionTicks,
+            "PlaySessionId": playSessionId
+        ]
         do { try await post(path: "Sessions/Playing/Stopped", body: body) }
         catch { print("[Jellyfin] reportPlaybackStopped failed: \(error)") }
     }
