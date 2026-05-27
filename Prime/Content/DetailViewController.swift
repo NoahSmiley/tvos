@@ -20,6 +20,10 @@ final class DetailViewController: UIViewController {
     private var seasons: [JellyfinItem] = []
     private var selectedSeasonId: String?
     private var episodes: [JellyfinItem] = []
+
+    /// For series only — the episode that the Play button will resolve to
+    /// (resume, or next unwatched, or S01E01). Drives the button label.
+    private var nextUpEpisode: JellyfinItem?
     private var seasonPillButtons: [SeasonPillButton] = []
     private var seasonPickerScroll: UIScrollView?
     private var episodesWrapper: UIView?
@@ -64,13 +68,17 @@ final class DetailViewController: UIViewController {
             do {
                 let fresh = try await JellyfinAPI.shared.getItem(id: item.id)
                 item = fresh
-                updatePlayButtonTitle()
 
-                if item.type == "Series", let seasonId = selectedSeasonId {
-                    episodes = try await JellyfinAPI.shared.getEpisodes(
-                        seriesId: item.id, seasonId: seasonId
-                    )
-                    rebuildEpisodeRows()
+                if item.type == "Series" {
+                    await refreshNextUpEpisode()
+                    if let seasonId = selectedSeasonId {
+                        episodes = try await JellyfinAPI.shared.getEpisodes(
+                            seriesId: item.id, seasonId: seasonId
+                        )
+                        rebuildEpisodeRows()
+                    }
+                } else {
+                    updatePlayButtonTitle()
                 }
             } catch {
                 print("[Detail] refreshAfterPlayback: \(error)")
@@ -78,9 +86,36 @@ final class DetailViewController: UIViewController {
         }
     }
 
+    /// Cache the series' next-up episode so we can label the Play button
+    /// with the episode the user will actually land on.
+    private func refreshNextUpEpisode() async {
+        do {
+            nextUpEpisode = try await JellyfinAPI.shared.getNextUp(seriesId: item.id)
+            updatePlayButtonTitle()
+        } catch {
+            print("[Detail] refreshNextUpEpisode: \(error)")
+        }
+    }
+
     private func updatePlayButtonTitle() {
-        let title = (item.userData?.playbackPositionTicks ?? 0) > 0 ? "Resume" : "Play"
+        let title: String
+        if item.type == "Series", let next = nextUpEpisode {
+            let label = Self.episodeShortLabel(next)
+            let action = (next.userData?.playbackPositionTicks ?? 0) > 0 ? "Resume" : "Play"
+            title = "\(action) \(label)"
+        } else if (item.userData?.playbackPositionTicks ?? 0) > 0 {
+            title = "Resume"
+        } else {
+            title = "Play"
+        }
         playButton.style(title: title, icon: "play.fill", isPrimary: true)
+    }
+
+    /// Formats an episode as "S2:E5" for the Play button.
+    private static func episodeShortLabel(_ episode: JellyfinItem) -> String {
+        let s = episode.parentIndexNumber ?? 0
+        let e = episode.indexNumber ?? 0
+        return "S\(s):E\(e)"
     }
 
     override func viewDidLayoutSubviews() {
@@ -233,8 +268,7 @@ final class DetailViewController: UIViewController {
         buttonStack.axis = .horizontal
         buttonStack.spacing = 14
 
-        let playTitle = (item.userData?.playbackPositionTicks ?? 0) > 0 ? "Resume" : "Play"
-        playButton.style(title: playTitle, icon: "play.fill", isPrimary: true)
+        updatePlayButtonTitle()
         playButton.addTarget(self, action: #selector(playTapped), for: .primaryActionTriggered)
         buttonStack.addArrangedSubview(playButton)
 
@@ -354,6 +388,10 @@ final class DetailViewController: UIViewController {
         if item.type == "Series" {
             // Show skeleton episodes while loading
             showEpisodeSkeletons()
+
+            // Resolve the Play button label (e.g. "Resume S2:E5") in parallel
+            // with the seasons fetch.
+            Task { await refreshNextUpEpisode() }
 
             Task {
                 do {
@@ -588,7 +626,13 @@ final class DetailViewController: UIViewController {
     /// Resolve "which episode plays when the user hits Play on a series" via
     /// Jellyfin's NextUp endpoint (resume episode → next unwatched), falling
     /// back to S01E01 if NextUp is empty, then hand off to `playEpisode`.
+    /// Uses the cached `nextUpEpisode` when available to save a round-trip.
     private func playSeriesFromBestEpisode() {
+        if let cached = nextUpEpisode {
+            playEpisode(cached)
+            return
+        }
+
         // Disable the button while we resolve to avoid duplicate presents.
         playButton.isEnabled = false
         Task { [weak self] in

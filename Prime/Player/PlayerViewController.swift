@@ -80,6 +80,16 @@ final class PlayerViewController: AVPlayerViewController {
         stopPlayback()
     }
 
+    /// Consume the Menu press so it dismisses the player instead of bubbling
+    /// up to RootViewController and changing tabs underneath us.
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        for press in presses where press.type == .menu {
+            dismiss(animated: true)
+            return
+        }
+        super.pressesBegan(presses, with: event)
+    }
+
     // MARK: - Overlay Buttons
 
     private func setupOverlayButtons() {
