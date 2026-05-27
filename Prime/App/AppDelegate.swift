@@ -9,6 +9,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
+        PrimeMigration.runIfNeeded()
+        Task { await JellyfinAPI.shared.probeLanReachability() }
+
         let window = UIWindow(frame: UIScreen.main.bounds)
         let rootVC = RootViewController()
         window.rootViewController = rootVC

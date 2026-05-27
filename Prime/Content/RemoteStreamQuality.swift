@@ -45,11 +45,11 @@ enum RemoteStreamQuality: Int, CaseIterable {
     }
 
     static var current: RemoteStreamQuality {
-        RemoteStreamQuality(rawValue: UserDefaults.standard.integer(forKey: "flickerRemoteQuality")) ?? .high
+        RemoteStreamQuality(rawValue: UserDefaults.standard.integer(forKey: PrimeKeys.remoteQuality)) ?? .high
     }
 
     func save() {
-        UserDefaults.standard.set(rawValue, forKey: "flickerRemoteQuality")
+        UserDefaults.standard.set(rawValue, forKey: PrimeKeys.remoteQuality)
     }
 }
 

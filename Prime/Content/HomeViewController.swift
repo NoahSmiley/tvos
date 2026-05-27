@@ -235,7 +235,7 @@ extension HomeViewController: MediaRowDelegate {
 
 extension HomeViewController {
     func buildLiveTVSection() async {
-        let recentIds = UserDefaults.standard.array(forKey: "flickerRecentChannels") as? [Int] ?? []
+        let recentIds = UserDefaults.standard.array(forKey: PrimeKeys.recentChannels) as? [Int] ?? []
         guard !recentIds.isEmpty else { return }
 
         // Load all streams to find recent ones
@@ -297,40 +297,14 @@ extension HomeViewController {
                 wrapper.isHidden = false
             }
 
-            // Load EPG for recent channels
-            var epgCache: [Int: XtreamEPGEntry] = [:]
-            for batch in stride(from: 0, to: recentStreams.count, by: 5) {
-                let end = min(batch + 5, recentStreams.count)
-                let batchStreams = Array(recentStreams[batch..<end])
-                await withTaskGroup(of: (Int, XtreamEPGEntry?).self) { group in
-                    for s in batchStreams {
-                        group.addTask {
-                            let program = await XtreamAPI.shared.getCurrentProgram(streamId: s.streamId)
-                            return (s.streamId, program)
-                        }
-                    }
-                    for await (id, program) in group {
-                        if let program { epgCache[id] = program }
-                    }
-                }
-            }
-
-            // Update cards with EPG data
-            let finalCache = epgCache
-            await MainActor.run {
-                guard let wrapper = self.liveTVWrapper else { return }
-                self.updateLiveTVCards(in: wrapper, epg: finalCache)
+            await XtreamAPI.shared.fetchCurrentPrograms(
+                streamIds: recentStreams.map(\.streamId)
+            ) { [weak self] epg in
+                self?.liveTVWrapper?.updateLiveTVCards(epg: epg)
             }
         } catch {
             print("[Home] Live TV error: \(error)")
         }
-    }
-
-    private func updateLiveTVCards(in view: UIView, epg: [Int: XtreamEPGEntry]) {
-        if let card = view as? LiveTVCard {
-            card.updateEPG(from: epg)
-        }
-        for sub in view.subviews { updateLiveTVCards(in: sub, epg: epg) }
     }
 
     private func playLiveTVStream(_ stream: XtreamStream, cleanName: String) {

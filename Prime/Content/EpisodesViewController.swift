@@ -76,7 +76,11 @@ final class EpisodesViewController: UIViewController {
             do {
                 episodes = try await JellyfinAPI.shared.getEpisodes(seriesId: seriesId, seasonId: seasonId)
                 tableView.reloadData()
-            } catch { }
+            } catch {
+                print("[Episodes] \(error)")
+                episodes = []
+                tableView.reloadData()
+            }
         }
     }
 

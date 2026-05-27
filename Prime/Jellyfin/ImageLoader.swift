@@ -6,7 +6,7 @@ final class ImageLoader {
 
     private let cache = NSCache<NSString, UIImage>()
     private var activeTasks: [String: Task<UIImage?, Never>] = [:]
-    private let queue = DispatchQueue(label: "com.flicker.imageloader", attributes: .concurrent)
+    private let queue = DispatchQueue(label: "me.athion.prime.imageloader", attributes: .concurrent)
 
     private init() {
         cache.countLimit = 300

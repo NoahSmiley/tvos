@@ -4,12 +4,11 @@ final class JellyfinAPI {
 
     static let shared = JellyfinAPI()
 
-    private(set) var serverURL: URL? = URL(string: "https://jellyfin.athion.me")
     private(set) var accessToken: String?
     private(set) var userId: String?
 
-    private let hardcodedUsername = "noah"
-    private let hardcodedPassword = ""
+    /// LAN reachability — probed once at launch via `probeLanReachability()`.
+    private(set) var lanIsReachable = false
 
     private let deviceId: String
     private let deviceName = "Prime tvOS"
@@ -20,9 +19,10 @@ final class JellyfinAPI {
     private let decoder: JSONDecoder
 
     private init() {
-        deviceId = UserDefaults.standard.string(forKey: "flickerDeviceId") ?? {
+        let defaults = UserDefaults.standard
+        deviceId = defaults.string(forKey: PrimeKeys.deviceId) ?? {
             let id = UUID().uuidString
-            UserDefaults.standard.set(id, forKey: "flickerDeviceId")
+            defaults.set(id, forKey: PrimeKeys.deviceId)
             return id
         }()
 
@@ -32,27 +32,54 @@ final class JellyfinAPI {
         session = URLSession(configuration: config)
         decoder = JSONDecoder()
 
-        // Restore saved session
-        accessToken = UserDefaults.standard.string(forKey: "flickerAccessToken")
-        userId = UserDefaults.standard.string(forKey: "flickerUserId")
+        accessToken = defaults.string(forKey: PrimeKeys.jellyfinToken)
+        userId = defaults.string(forKey: PrimeKeys.jellyfinUserId)
     }
+
+    var serverURL: URL? { PrimeConfig.shared.jellyfinServerURL }
 
     var isAuthenticated: Bool {
         serverURL != nil && accessToken != nil && userId != nil
     }
 
-    /// Auto-login on launch using hardcoded credentials
+    /// Auto-login on launch using credentials from PrimeConfig.
     func autoLogin() async {
-        // Always re-authenticate to ensure a valid token
         accessToken = nil
         userId = nil
 
+        let username = PrimeConfig.shared.jellyfinUsername
+        let password = PrimeConfig.shared.jellyfinPassword
+        guard !username.isEmpty else {
+            print("[Jellyfin] No username configured — skipping auto-login")
+            return
+        }
+
         do {
-            let user = try await authenticate(username: hardcodedUsername, password: hardcodedPassword)
+            let user = try await authenticate(username: username, password: password)
             print("[Jellyfin] Auto-login succeeded as \(user.name), userId=\(userId ?? "nil")")
         } catch {
             print("[Jellyfin] Auto-login failed: \(error)")
         }
+    }
+
+    /// Probe the configured LAN host once. Cached for the session.
+    func probeLanReachability() async {
+        guard let lan = PrimeConfig.shared.jellyfinLanURL else {
+            lanIsReachable = false
+            return
+        }
+
+        var request = URLRequest(url: lan.appendingPathComponent("System/Ping"))
+        request.timeoutInterval = 1.5
+        request.httpMethod = "GET"
+
+        do {
+            let (_, response) = try await session.data(for: request)
+            lanIsReachable = (response as? HTTPURLResponse)?.statusCode == 200
+        } catch {
+            lanIsReachable = false
+        }
+        print("[Jellyfin] LAN reachable: \(lanIsReachable)")
     }
 
     // MARK: - Auth Header
@@ -69,7 +96,6 @@ final class JellyfinAPI {
 
     private func buildURL(path: String) -> URL? {
         guard let serverURL else { return nil }
-        // Strip leading slash to avoid double-slash
         let cleanPath = path.hasPrefix("/") ? String(path.dropFirst()) : path
         return serverURL.appendingPathComponent(cleanPath)
     }
@@ -106,8 +132,8 @@ final class JellyfinAPI {
         accessToken = authResponse.accessToken
         userId = authResponse.user.id
 
-        UserDefaults.standard.set(accessToken, forKey: "flickerAccessToken")
-        UserDefaults.standard.set(userId, forKey: "flickerUserId")
+        UserDefaults.standard.set(accessToken, forKey: PrimeKeys.jellyfinToken)
+        UserDefaults.standard.set(userId, forKey: PrimeKeys.jellyfinUserId)
 
         return authResponse.user
     }
@@ -115,8 +141,8 @@ final class JellyfinAPI {
     func logout() {
         accessToken = nil
         userId = nil
-        UserDefaults.standard.removeObject(forKey: "flickerAccessToken")
-        UserDefaults.standard.removeObject(forKey: "flickerUserId")
+        UserDefaults.standard.removeObject(forKey: PrimeKeys.jellyfinToken)
+        UserDefaults.standard.removeObject(forKey: PrimeKeys.jellyfinUserId)
     }
 
     // MARK: - Libraries
@@ -217,25 +243,22 @@ final class JellyfinAPI {
 
     // MARK: - Playback
 
-    // Local Jellyfin URL for streaming (bypasses Cloudflare tunnel for 4K)
+    /// Base URL used for streaming. Prefers the LAN host when actually reachable
+    /// (probed at launch); otherwise the configured remote `serverURL`.
     private var streamBaseURL: URL? {
-        // Use local network when on the same LAN — much faster for 4K
-        if let local = URL(string: "http://192.168.0.159:8096"),
-           serverURL?.host?.contains("athion.me") == true {
-            return local
+        if lanIsReachable, let lan = PrimeConfig.shared.jellyfinLanURL {
+            return lan
         }
         return serverURL
     }
 
-    /// HLS remux/transcode — adapts quality based on network.
-    /// Local: full 4K remux (no re-encoding). Remote: respects quality setting.
+    /// HLS remux/transcode — adapts quality based on whether we're streaming over LAN.
+    /// LAN: full 4K remux (no re-encoding). Remote: respects quality setting.
     func getHLSRemuxURL(itemId: String) -> URL? {
         guard let token = accessToken, let base = streamBaseURL else { return nil }
 
-        let isLocal = base.host?.contains("192.168") == true || base.host == "localhost"
+        let isLocal = lanIsReachable
         let quality = RemoteStreamQuality.current
-
-        // Local = always full quality. Remote = use quality setting.
         let bitrate = isLocal ? 200_000_000 : quality.maxBitrate
 
         var components = URLComponents(url: base, resolvingAgainstBaseURL: false)
@@ -254,7 +277,6 @@ final class JellyfinAPI {
             URLQueryItem(name: "api_key", value: token)
         ]
 
-        // For remote with lower quality, add max width to trigger transcode
         if !isLocal, let maxWidth = quality.maxWidth {
             queryItems.append(URLQueryItem(name: "MaxWidth", value: "\(maxWidth)"))
         }
@@ -263,29 +285,27 @@ final class JellyfinAPI {
         return components?.url
     }
 
-    /// Returns the best playback URL. Local = full 4K remux. Remote = adaptive quality.
+    /// Returns the best playback URL. LAN = full 4K remux. Remote = adaptive quality.
     func playbackURL(itemId: String) -> URL? {
-        return getHLSRemuxURL(itemId: itemId)
-    }
-
-    // Alias for backward compat
-    func getTranscodeURL(itemId: String) -> URL? {
         return getHLSRemuxURL(itemId: itemId)
     }
 
     func reportPlaybackStart(itemId: String, positionTicks: Int64 = 0) async {
         let body: [String: Any] = ["ItemId": itemId, "PositionTicks": positionTicks]
-        try? await post(path: "Sessions/Playing", body: body)
+        do { try await post(path: "Sessions/Playing", body: body) }
+        catch { print("[Jellyfin] reportPlaybackStart failed: \(error)") }
     }
 
     func reportPlaybackProgress(itemId: String, positionTicks: Int64, isPaused: Bool) async {
         let body: [String: Any] = ["ItemId": itemId, "PositionTicks": positionTicks, "IsPaused": isPaused]
-        try? await post(path: "Sessions/Playing/Progress", body: body)
+        do { try await post(path: "Sessions/Playing/Progress", body: body) }
+        catch { print("[Jellyfin] reportPlaybackProgress failed: \(error)") }
     }
 
     func reportPlaybackStopped(itemId: String, positionTicks: Int64) async {
         let body: [String: Any] = ["ItemId": itemId, "PositionTicks": positionTicks]
-        try? await post(path: "Sessions/Playing/Stopped", body: body)
+        do { try await post(path: "Sessions/Playing/Stopped", body: body) }
+        catch { print("[Jellyfin] reportPlaybackStopped failed: \(error)") }
     }
 
     // MARK: - Images
@@ -305,15 +325,18 @@ final class JellyfinAPI {
     private func get(path: String, queryItems: [String: String]? = nil) async throws -> Data {
         guard let base = buildURL(path: path) else { throw JellyfinError.notConfigured }
 
-        var components = URLComponents(url: base, resolvingAgainstBaseURL: false)!
+        guard var components = URLComponents(url: base, resolvingAgainstBaseURL: false) else {
+            throw JellyfinError.notConfigured
+        }
         if let queryItems {
             components.queryItems = queryItems.map { URLQueryItem(name: $0.key, value: $0.value) }
         }
+        guard let url = components.url else { throw JellyfinError.notConfigured }
 
-        var request = URLRequest(url: components.url!)
+        var request = URLRequest(url: url)
         request.setValue(authHeader, forHTTPHeaderField: "X-Emby-Authorization")
 
-        print("[Jellyfin] GET \(components.url!.absoluteString)")
+        print("[Jellyfin] GET \(url.absoluteString)")
 
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw JellyfinError.networkError }
@@ -343,6 +366,3 @@ final class JellyfinAPI {
         }
     }
 }
-
-// MARK: - Errors
-

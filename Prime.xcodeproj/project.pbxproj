@@ -14,8 +14,6 @@
 		A1000005 /* SidebarMenuButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000005 /* SidebarMenuButton.swift */; };
 		A1000007 /* JellyfinAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000007 /* JellyfinAPI.swift */; };
 		A1000008 /* ImageLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000008 /* ImageLoader.swift */; };
-		A100000A /* M3UParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000A /* M3UParser.swift */; };
-		A100000B /* IPTVManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000B /* IPTVManager.swift */; };
 		A100000C /* HomeViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000C /* HomeViewController.swift */; };
 		A100000D /* MediaRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000D /* MediaRowView.swift */; };
 		A100000E /* MediaCardCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000E /* MediaCardCell.swift */; };
@@ -70,8 +68,6 @@
 		A10000C7 /* PosterPickerViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000C7 /* PosterPickerViewController.swift */; };
 		A10000C8 /* PosterPickerCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000C8 /* PosterPickerCell.swift */; };
 		A10000C9 /* SearchResultsController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000C9 /* SearchResultsController.swift */; };
-		A10000D0 /* IPTVChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000D0 /* IPTVChannel.swift */; };
-		A10000D1 /* IPTVGroup.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000D1 /* IPTVGroup.swift */; };
 		A10000D2 /* EpisodeCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000D2 /* EpisodeCell.swift */; };
 		A10000E0 /* SidebarDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000E0 /* SidebarDelegate.swift */; };
 		A10000E1 /* JellyfinError.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000E1 /* JellyfinError.swift */; };
@@ -79,8 +75,12 @@
 		A10000E3 /* LiveTVCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000E3 /* LiveTVCard.swift */; };
 		A10000E4 /* CollectionMovieCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000E4 /* CollectionMovieCard.swift */; };
 		A10000E5 /* RemoteStreamQuality.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000E5 /* RemoteStreamQuality.swift */; };
-		A10000E6 /* IPTVError.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000E6 /* IPTVError.swift */; };
 		A10000E7 /* SurfChannelCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000E7 /* SurfChannelCard.swift */; };
+		A1000060 /* PrimeKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000060 /* PrimeKeys.swift */; };
+		A1000061 /* PrimeConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000061 /* PrimeConfig.swift */; };
+		A1000062 /* PrimeMigration.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000062 /* PrimeMigration.swift */; };
+		A1000063 /* Secrets.plist in Resources */ = {isa = PBXBuildFile; fileRef = B1000063 /* Secrets.plist */; };
+		A1000064 /* UIView+LiveTVCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000064 /* UIView+LiveTVCards.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -91,8 +91,6 @@
 		B1000005 /* SidebarMenuButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarMenuButton.swift; sourceTree = "<group>"; };
 		B1000007 /* JellyfinAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JellyfinAPI.swift; sourceTree = "<group>"; };
 		B1000008 /* ImageLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageLoader.swift; sourceTree = "<group>"; };
-		B100000A /* M3UParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = M3UParser.swift; sourceTree = "<group>"; };
-		B100000B /* IPTVManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IPTVManager.swift; sourceTree = "<group>"; };
 		B100000C /* HomeViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeViewController.swift; sourceTree = "<group>"; };
 		B100000D /* MediaRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaRowView.swift; sourceTree = "<group>"; };
 		B100000E /* MediaCardCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaCardCell.swift; sourceTree = "<group>"; };
@@ -149,8 +147,6 @@
 		B10000C7 /* PosterPickerViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PosterPickerViewController.swift; sourceTree = "<group>"; };
 		B10000C8 /* PosterPickerCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PosterPickerCell.swift; sourceTree = "<group>"; };
 		B10000C9 /* SearchResultsController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchResultsController.swift; sourceTree = "<group>"; };
-		B10000D0 /* IPTVChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IPTVChannel.swift; sourceTree = "<group>"; };
-		B10000D1 /* IPTVGroup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IPTVGroup.swift; sourceTree = "<group>"; };
 		B10000D2 /* EpisodeCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EpisodeCell.swift; sourceTree = "<group>"; };
 		B10000E0 /* SidebarDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarDelegate.swift; sourceTree = "<group>"; };
 		B10000E1 /* JellyfinError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JellyfinError.swift; sourceTree = "<group>"; };
@@ -158,8 +154,12 @@
 		B10000E3 /* LiveTVCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTVCard.swift; sourceTree = "<group>"; };
 		B10000E4 /* CollectionMovieCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionMovieCard.swift; sourceTree = "<group>"; };
 		B10000E5 /* RemoteStreamQuality.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteStreamQuality.swift; sourceTree = "<group>"; };
-		B10000E6 /* IPTVError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IPTVError.swift; sourceTree = "<group>"; };
 		B10000E7 /* SurfChannelCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurfChannelCard.swift; sourceTree = "<group>"; };
+		B1000060 /* PrimeKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrimeKeys.swift; sourceTree = "<group>"; };
+		B1000061 /* PrimeConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrimeConfig.swift; sourceTree = "<group>"; };
+		B1000062 /* PrimeMigration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrimeMigration.swift; sourceTree = "<group>"; };
+		B1000063 /* Secrets.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Secrets.plist; sourceTree = "<group>"; };
+		B1000064 /* UIView+LiveTVCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UIView+LiveTVCards.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -193,8 +193,17 @@
 				E100000A /* Player */,
 				E100000B /* Resources */,
 				E100000C /* Utils */,
+				E100000D /* Extensions */,
 			);
 			path = Prime;
+			sourceTree = "<group>";
+		};
+		E100000D /* Extensions */ = {
+			isa = PBXGroup;
+			children = (
+				B1000064 /* UIView+LiveTVCards.swift */,
+			);
+			path = Extensions;
 			sourceTree = "<group>";
 		};
 		E1000003 /* App */ = {
@@ -228,8 +237,6 @@
 				B10000A2 /* XtreamEPGEntry.swift */,
 				B10000A3 /* XtreamEPGResponse.swift */,
 							B10000B0 /* LibraryType.swift */,
-							B10000D0 /* IPTVChannel.swift */,
-				B10000D1 /* IPTVGroup.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -257,11 +264,8 @@
 		E1000007 /* IPTV */ = {
 			isa = PBXGroup;
 			children = (
-				B100000A /* M3UParser.swift */,
-				B100000B /* IPTVManager.swift */,
 				B1000017 /* XtreamAPI.swift */,
 							B10000A4 /* XtreamError.swift */,
-							B10000E6 /* IPTVError.swift */,
 			);
 			path = IPTV;
 			sourceTree = "<group>";
@@ -331,6 +335,7 @@
 				B1000016 /* Info.plist */,
 				B100001E /* PosterCache */,
 				B1000031 /* Fonts */,
+				B1000063 /* Secrets.plist */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -339,6 +344,9 @@
 			isa = PBXGroup;
 			children = (
 				B1000030 /* AppTheme.swift */,
+				B1000060 /* PrimeKeys.swift */,
+				B1000061 /* PrimeConfig.swift */,
+				B1000062 /* PrimeMigration.swift */,
 			);
 			path = Utils;
 			sourceTree = "<group>";
@@ -403,6 +411,7 @@
 			files = (
 				A100001D /* PosterCache in Resources */,
 				A1000033 /* Fonts in Resources */,
+				A1000063 /* Secrets.plist in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -420,8 +429,6 @@
 				A1000005 /* SidebarMenuButton.swift in Sources */,
 						A1000007 /* JellyfinAPI.swift in Sources */,
 				A1000008 /* ImageLoader.swift in Sources */,
-						A100000A /* M3UParser.swift in Sources */,
-				A100000B /* IPTVManager.swift in Sources */,
 				A100000C /* HomeViewController.swift in Sources */,
 				A100000D /* MediaRowView.swift in Sources */,
 				A100000E /* MediaCardCell.swift in Sources */,
@@ -474,8 +481,6 @@
 				A10000C7 /* PosterPickerViewController.swift in Sources */,
 				A10000C8 /* PosterPickerCell.swift in Sources */,
 				A10000C9 /* SearchResultsController.swift in Sources */,
-							A10000D0 /* IPTVChannel.swift in Sources */,
-				A10000D1 /* IPTVGroup.swift in Sources */,
 				A10000D2 /* EpisodeCell.swift in Sources */,
 							A10000E0 /* SidebarDelegate.swift in Sources */,
 				A10000E1 /* JellyfinError.swift in Sources */,
@@ -483,8 +488,11 @@
 				A10000E3 /* LiveTVCard.swift in Sources */,
 				A10000E4 /* CollectionMovieCard.swift in Sources */,
 				A10000E5 /* RemoteStreamQuality.swift in Sources */,
-				A10000E6 /* IPTVError.swift in Sources */,
 				A10000E7 /* SurfChannelCard.swift in Sources */,
+				A1000060 /* PrimeKeys.swift in Sources */,
+				A1000061 /* PrimeConfig.swift in Sources */,
+				A1000062 /* PrimeMigration.swift in Sources */,
+				A1000064 /* UIView+LiveTVCards.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

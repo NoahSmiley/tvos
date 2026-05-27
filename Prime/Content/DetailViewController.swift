@@ -450,7 +450,11 @@ final class DetailViewController: UIViewController {
             do {
                 episodes = try await JellyfinAPI.shared.getEpisodes(seriesId: item.id, seasonId: season.id)
                 rebuildEpisodeRows()
-            } catch {}
+            } catch {
+                print("[Detail] Season \(season.id) episodes: \(error)")
+                episodes = []
+                rebuildEpisodeRows()
+            }
         }
     }
 

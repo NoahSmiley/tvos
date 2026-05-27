@@ -69,14 +69,19 @@ final class HeroBannerView: UIView {
         cardView.addSubview(titleLabel)
 
         // Watch Now button
-        let playImage = UIImage(systemName: "play.fill")
-        watchButton.setImage(playImage, for: .normal)
-        watchButton.setTitle("  Watch Now", for: .normal)
-        watchButton.titleLabel?.font = AppTheme.font(24, weight: .bold)
-        watchButton.tintColor = .white
-        watchButton.backgroundColor = UIColor.white.withAlphaComponent(0.2)
-        watchButton.layer.cornerRadius = 10
-        watchButton.contentEdgeInsets = UIEdgeInsets(top: 12, left: 24, bottom: 12, right: 24)
+        var watchConfig = UIButton.Configuration.plain()
+        watchConfig.title = "  Watch Now"
+        watchConfig.image = UIImage(systemName: "play.fill")
+        watchConfig.baseForegroundColor = .white
+        watchConfig.background.backgroundColor = UIColor.white.withAlphaComponent(0.2)
+        watchConfig.background.cornerRadius = 10
+        watchConfig.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 24, bottom: 12, trailing: 24)
+        watchConfig.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attr in
+            var attr = attr
+            attr.font = AppTheme.font(24, weight: .bold)
+            return attr
+        }
+        watchButton.configuration = watchConfig
         watchButton.addTarget(self, action: #selector(watchTapped), for: .primaryActionTriggered)
         watchButton.translatesAutoresizingMaskIntoConstraints = false
         cardView.addSubview(watchButton)

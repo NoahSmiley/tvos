@@ -34,13 +34,21 @@ final class SettingsViewController: UIViewController {
         ])
 
         // Jellyfin Section
+        let jfHost = JellyfinAPI.shared.serverURL?.host ?? "Not configured"
+        let jfUser = PrimeConfig.shared.jellyfinUsername.isEmpty
+            ? "Not configured"
+            : PrimeConfig.shared.jellyfinUsername
         addSectionHeader("Jellyfin Server")
-        addInfoRow("Server", value: "jellyfin.athion.me")
-        addInfoRow("User", value: "noah")
+        addInfoRow("Server", value: jfHost)
+        addInfoRow("User", value: jfUser)
         addInfoRow("Status", value: JellyfinAPI.shared.isAuthenticated ? "Connected" : "Not Connected",
                     color: JellyfinAPI.shared.isAuthenticated
                         ? AppTheme.statusOk
                         : AppTheme.error)
+        addInfoRow("LAN", value: JellyfinAPI.shared.lanIsReachable ? "Reachable" : "Remote only",
+                    color: JellyfinAPI.shared.lanIsReachable
+                        ? AppTheme.statusOk
+                        : UIColor(white: 0.5, alpha: 1))
 
         if !JellyfinAPI.shared.isAuthenticated {
             let reconnectButton = UIButton(type: .system)
@@ -66,14 +74,19 @@ final class SettingsViewController: UIViewController {
                    color: AppTheme.statusOk)
 
         let quality = RemoteStreamQuality.current
-        let qualityButton = UIButton(type: .system)
-        qualityButton.setTitle("  Remote Quality: \(quality.title)", for: .normal)
-        qualityButton.titleLabel?.font = AppTheme.font(26, weight: .semibold)
-        qualityButton.tintColor = .white
+        var qualityConfig = UIButton.Configuration.plain()
+        qualityConfig.title = "  Remote Quality: \(quality.title)"
+        qualityConfig.baseForegroundColor = .white
+        qualityConfig.background.backgroundColor = UIColor.white.withAlphaComponent(0.08)
+        qualityConfig.background.cornerRadius = 14
+        qualityConfig.contentInsets = NSDirectionalEdgeInsets(top: 16, leading: 20, bottom: 16, trailing: 20)
+        qualityConfig.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attr in
+            var attr = attr
+            attr.font = AppTheme.font(26, weight: .semibold)
+            return attr
+        }
+        let qualityButton = UIButton(configuration: qualityConfig)
         qualityButton.contentHorizontalAlignment = .left
-        qualityButton.backgroundColor = UIColor.white.withAlphaComponent(0.08)
-        qualityButton.layer.cornerRadius = 14
-        qualityButton.contentEdgeInsets = UIEdgeInsets(top: 16, left: 20, bottom: 16, right: 20)
         qualityButton.addTarget(self, action: #selector(qualityTapped), for: .primaryActionTriggered)
         stackView.addArrangedSubview(qualityButton)
 
@@ -91,10 +104,17 @@ final class SettingsViewController: UIViewController {
         stackView.addArrangedSubview(spacer2)
 
         // IPTV Section
+        let xtHost = URL(string: PrimeConfig.shared.xtreamServerURL)?.host
+            ?? PrimeConfig.shared.xtreamServerURL
+        let xtUser = PrimeConfig.shared.xtreamUsername.isEmpty
+            ? "Not configured"
+            : PrimeConfig.shared.xtreamUsername
         addSectionHeader("IPTV (Xtream)")
-        addInfoRow("Server", value: "line.trxdnscloud.ru")
-        addInfoRow("Username", value: "914f80594b")
-        addInfoRow("Status", value: "Active", color: AppTheme.statusOk)
+        addInfoRow("Server", value: xtHost.isEmpty ? "Not configured" : xtHost)
+        addInfoRow("Username", value: xtUser)
+        addInfoRow("Status",
+                   value: PrimeConfig.shared.isXtreamConfigured ? "Active" : "Inactive",
+                   color: PrimeConfig.shared.isXtreamConfigured ? AppTheme.statusOk : AppTheme.error)
     }
 
     private func addSectionHeader(_ title: String) {

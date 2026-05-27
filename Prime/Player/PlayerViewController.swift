@@ -294,7 +294,7 @@ final class PlayerViewController: AVPlayerViewController {
         hasTriedFallback = true
         print("[Player] Trying HLS transcode fallback...")
 
-        guard let fallbackURL = JellyfinAPI.shared.getTranscodeURL(itemId: itemId) else {
+        guard let fallbackURL = JellyfinAPI.shared.playbackURL(itemId: itemId) else {
             showError(message)
             return
         }

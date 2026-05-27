@@ -26,13 +26,13 @@ final class LiveTVViewController: UIViewController {
     private var epgLoadTask: Task<Void, Never>?
 
     private var favorites: Set<Int> {
-        get { Set(UserDefaults.standard.array(forKey: "flickerFavoriteChannels") as? [Int] ?? []) }
-        set { UserDefaults.standard.set(Array(newValue), forKey: "flickerFavoriteChannels") }
+        get { Set(UserDefaults.standard.array(forKey: PrimeKeys.favoriteChannels) as? [Int] ?? []) }
+        set { UserDefaults.standard.set(Array(newValue), forKey: PrimeKeys.favoriteChannels) }
     }
 
     private var recentChannelIds: [Int] {
-        get { UserDefaults.standard.array(forKey: "flickerRecentChannels") as? [Int] ?? [] }
-        set { UserDefaults.standard.set(newValue, forKey: "flickerRecentChannels") }
+        get { UserDefaults.standard.array(forKey: PrimeKeys.recentChannels) as? [Int] ?? [] }
+        set { UserDefaults.standard.set(newValue, forKey: PrimeKeys.recentChannels) }
     }
 
     override init(nibName nibNameOrNil: String?, bundle nibBundleOrNil: Bundle?) {
@@ -88,16 +88,21 @@ final class LiveTVViewController: UIViewController {
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         headerRow.addSubview(titleLabel)
 
-        let searchButton = UIButton(type: .system)
-        let searchIcon = UIImage(systemName: "magnifyingglass", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .medium))
-        searchButton.setImage(searchIcon, for: .normal)
-        searchButton.setTitle("  Search channels", for: .normal)
-        searchButton.titleLabel?.font = AppTheme.font(22, weight: .medium)
-        searchButton.tintColor = UIColor(white: 0.5, alpha: 1)
-        searchButton.backgroundColor = UIColor(white: 0.08, alpha: 1)
-        searchButton.layer.cornerRadius = 16
+        var searchConfig = UIButton.Configuration.plain()
+        searchConfig.title = "  Search channels"
+        searchConfig.image = UIImage(systemName: "magnifyingglass",
+                                      withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .medium))
+        searchConfig.baseForegroundColor = UIColor(white: 0.5, alpha: 1)
+        searchConfig.background.backgroundColor = UIColor(white: 0.08, alpha: 1)
+        searchConfig.background.cornerRadius = 16
+        searchConfig.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20)
+        searchConfig.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attr in
+            var attr = attr
+            attr.font = AppTheme.font(22, weight: .medium)
+            return attr
+        }
+        let searchButton = UIButton(configuration: searchConfig)
         searchButton.contentHorizontalAlignment = .left
-        searchButton.contentEdgeInsets = UIEdgeInsets(top: 0, left: 20, bottom: 0, right: 20)
         searchButton.translatesAutoresizingMaskIntoConstraints = false
         searchButton.addTarget(self, action: #selector(searchTapped), for: .primaryActionTriggered)
         headerRow.addSubview(searchButton)
@@ -462,60 +467,26 @@ final class LiveTVViewController: UIViewController {
     private func loadEPGForAllChannels() {
         epgLoadTask?.cancel()
 
-        // Collect ALL unique stream IDs — recently watched first, then all sections
+        // Recently watched first, then every visible stream — deduped.
         var streamIds: [Int] = []
-        for id in recentChannelIds {
-            if !streamIds.contains(id) { streamIds.append(id) }
+        var seen = Set<Int>()
+        for id in recentChannelIds where seen.insert(id).inserted {
+            streamIds.append(id)
         }
         for section in categorySections {
-            for stream in section.streams {
-                if !streamIds.contains(stream.streamId) {
-                    streamIds.append(stream.streamId)
-                }
+            for stream in section.streams where seen.insert(stream.streamId).inserted {
+                streamIds.append(stream.streamId)
             }
         }
 
-        epgLoadTask = Task {
-            // Process 10 at a time — aggressive but the API can handle it
-            for batch in stride(from: 0, to: streamIds.count, by: 10) {
-                guard !Task.isCancelled else { return }
-                let end = min(batch + 10, streamIds.count)
-                let batchIds = Array(streamIds[batch..<end])
-
-                await withTaskGroup(of: (Int, XtreamEPGEntry?).self) { group in
-                    for id in batchIds {
-                        group.addTask {
-                            let program = await XtreamAPI.shared.getCurrentProgram(streamId: id)
-                            return (id, program)
-                        }
-                    }
-                    for await (id, program) in group {
-                        if let program {
-                            epgCache[id] = program
-                        }
-                    }
+        epgLoadTask = Task { [weak self] in
+            await XtreamAPI.shared.fetchCurrentPrograms(streamIds: streamIds) { epg in
+                guard let self else { return }
+                self.epgCache = epg
+                let count = self.view.updateLiveTVCards(epg: epg)
+                if count > 0 {
+                    print("[LiveTV] Updated EPG on \(count) cards, cache has \(epg.count) entries")
                 }
-
-                // Update cards after each batch
-                guard !Task.isCancelled else { return }
-                notifyCardsOfEPGUpdate()
-            }
-        }
-    }
-
-    private func notifyCardsOfEPGUpdate() {
-        Task { @MainActor in
-            var count = 0
-            func updateCards(in view: UIView) {
-                if let card = view as? LiveTVCard {
-                    card.updateEPG(from: epgCache)
-                    count += 1
-                }
-                for sub in view.subviews { updateCards(in: sub) }
-            }
-            updateCards(in: self.view)
-            if count > 0 {
-                print("[LiveTV] Updated EPG on \(count) cards, cache has \(epgCache.count) entries")
             }
         }
     }

@@ -4,3 +4,8 @@ DerivedData/
 .build/
 build/
 build-device/
+
+# Local secrets — copy Resources/Secrets.example.plist to Resources/Secrets.plist
+# and fill in real values. Never commit Secrets.plist.
+Prime/Resources/Secrets.plist
+

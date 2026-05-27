@@ -7,9 +7,9 @@ final class XtreamAPI {
     private let session: URLSession
     private let decoder = JSONDecoder()
 
-    private let baseURL = "http://line.trxdnscloud.ru"
-    private let username = "914f80594b"
-    private let password = "32d6ec5d6f"
+    private var baseURL: String  { PrimeConfig.shared.xtreamServerURL }
+    private var username: String { PrimeConfig.shared.xtreamUsername }
+    private var password: String { PrimeConfig.shared.xtreamPassword }
 
     // EPG cache: streamId -> (entries, fetchTime)
     private var epgCache: [Int: (entries: [XtreamEPGEntry], fetched: Date)] = [:]
@@ -127,6 +127,37 @@ final class XtreamAPI {
             guard let start = Self.epgDateFormatter.date(from: entry.start),
                   let end = Self.epgDateFormatter.date(from: entry.end) else { return false }
             return now >= start && now < end
+        }
+    }
+
+    /// Fetches current programs for many streams in parallel batches.
+    /// `onBatch` is called on the main actor after each batch with the cumulative map.
+    func fetchCurrentPrograms(
+        streamIds: [Int],
+        batchSize: Int = 10,
+        onBatch: @MainActor @escaping ([Int: XtreamEPGEntry]) -> Void
+    ) async {
+        var cache: [Int: XtreamEPGEntry] = [:]
+        for start in stride(from: 0, to: streamIds.count, by: batchSize) {
+            if Task.isCancelled { return }
+            let end = min(start + batchSize, streamIds.count)
+            let batch = Array(streamIds[start..<end])
+
+            await withTaskGroup(of: (Int, XtreamEPGEntry?).self) { group in
+                for id in batch {
+                    group.addTask {
+                        let program = await self.getCurrentProgram(streamId: id)
+                        return (id, program)
+                    }
+                }
+                for await (id, program) in group {
+                    if let program { cache[id] = program }
+                }
+            }
+
+            if Task.isCancelled { return }
+            let snapshot = cache
+            await onBatch(snapshot)
         }
     }
 

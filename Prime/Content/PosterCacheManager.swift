@@ -21,7 +21,7 @@ final class PosterCacheManager {
     private var coverFiles: [String: [String]] = [:]
 
     private let defaults = UserDefaults.standard
-    private let selectionsKey = "flickerPosterSelections"
+    private let selectionsKey = PrimeKeys.posterSelections
 
     private init() {
         // Look for poster cache bundled into the app

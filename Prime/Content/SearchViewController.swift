@@ -88,7 +88,12 @@ extension SearchViewController: UISearchResultsUpdating {
                     resultsController.results = response.items
                     resultsController.collectionView.reloadData()
                 }
-            } catch { }
+            } catch {
+                guard !Task.isCancelled else { return }
+                print("[Search] \(error)")
+                resultsController.results = []
+                resultsController.collectionView.reloadData()
+            }
         }
     }
 }
