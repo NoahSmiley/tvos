@@ -90,7 +90,13 @@ final class DetailViewController: UIViewController {
     /// with the episode the user will actually land on.
     private func refreshNextUpEpisode() async {
         do {
-            nextUpEpisode = try await JellyfinAPI.shared.getNextUp(seriesId: item.id)
+            let next = try await JellyfinAPI.shared.getNextUp(seriesId: item.id)
+            nextUpEpisode = next
+            if let next {
+                print("[Detail] NextUp(\(item.id)) → \(Self.episodeShortLabel(next)) id=\(next.id) ticks=\((next.userData?.playbackPositionTicks ?? 0) / 10_000_000)s")
+            } else {
+                print("[Detail] NextUp(\(item.id)) → nil")
+            }
             updatePlayButtonTitle()
         } catch {
             print("[Detail] refreshNextUpEpisode: \(error)")
@@ -628,32 +634,40 @@ final class DetailViewController: UIViewController {
     /// Jellyfin's NextUp endpoint (resume episode → next unwatched), falling
     /// back to S01E01 if NextUp is empty, then hand off to `playEpisode`.
     ///
-    /// Always re-fetches the chosen episode by ID right before playing so the
-    /// `userData.playbackPositionTicks` is current — otherwise we'd be using
-    /// the stale ticks that were captured when NextUp ran at detail-load time,
-    /// which could be many minutes (or another playback session) ago.
+    /// Always re-resolves at tap time (does NOT use the cached label state) so
+    /// the action and label can never silently diverge. Re-fetches the chosen
+    /// episode by ID right before playing so resume ticks are server-fresh.
+    /// Logs every decision for diagnosis.
     private func playSeriesFromBestEpisode() {
+        let seriesId = item.id
         playButton.isEnabled = false
         Task { [weak self] in
             guard let self else { return }
             defer { self.playButton.isEnabled = true }
             do {
-                var chosen = self.nextUpEpisode
-                if chosen == nil {
-                    chosen = try await JellyfinAPI.shared.getNextUp(seriesId: self.item.id)
-                }
-                if chosen == nil {
-                    chosen = try await JellyfinAPI.shared.getFirstEpisode(seriesId: self.item.id)
+                print("[Detail] Tap Play on series id=\(seriesId)")
+                var chosen = try await JellyfinAPI.shared.getNextUp(seriesId: seriesId)
+                if let chosen {
+                    print("[Detail] Tap NextUp → \(Self.episodeShortLabel(chosen)) id=\(chosen.id)")
+                } else {
+                    print("[Detail] Tap NextUp → nil, falling back to first episode")
+                    chosen = try await JellyfinAPI.shared.getFirstEpisode(seriesId: seriesId)
+                    if let chosen {
+                        print("[Detail] Tap FirstEpisode → \(Self.episodeShortLabel(chosen)) id=\(chosen.id)")
+                    } else {
+                        print("[Detail] Tap FirstEpisode → nil")
+                    }
                 }
 
                 guard let episode = chosen else {
-                    print("[Detail] No playable episode found for series \(self.item.id)")
+                    print("[Detail] No playable episode found for series \(seriesId)")
                     return
                 }
 
                 // Re-fetch the episode by ID so resume ticks reflect the server's
-                // truth right now, not whatever was cached when the page loaded.
+                // truth right now, not whatever was cached when NextUp ran.
                 let fresh = (try? await JellyfinAPI.shared.getItem(id: episode.id)) ?? episode
+                print("[Detail] Tap-resolved play target: \(Self.episodeShortLabel(fresh)) id=\(fresh.id) freshTicks=\((fresh.userData?.playbackPositionTicks ?? 0) / 10_000_000)s")
                 self.playEpisode(fresh)
             } catch {
                 print("[Detail] playSeriesFromBestEpisode: \(error)")
