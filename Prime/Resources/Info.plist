@@ -20,20 +20,20 @@
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<!--
+	  ATS is fully open because the Xtream IPTV provider serves its API,
+	  channel logos (picons), and stream segments from a sprawling pool of
+	  raw-IP HTTP backends that change without notice — there's no static
+	  list of hosts to enumerate. We pair that with NSAllowsLocalNetworking
+	  to keep the LAN Jellyfin path explicit, even though it's a no-op when
+	  ArbitraryLoads is on.
+	-->
 	<key>NSAppTransportSecurity</key>
 	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
-		<key>NSExceptionDomains</key>
-		<dict>
-			<key>trxdnscloud.ru</key>
-			<dict>
-				<key>NSExceptionAllowsInsecureHTTPLoads</key>
-				<true/>
-				<key>NSIncludesSubdomains</key>
-				<true/>
-			</dict>
-		</dict>
 	</dict>
 	<key>UIAppFonts</key>
 	<array>
