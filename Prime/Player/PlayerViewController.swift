@@ -7,7 +7,6 @@ final class PlayerViewController: AVPlayerViewController {
     private let itemId: String?
     private let mediaTitle: String
     private let startPositionTicks: Int64
-    private var hasTriedFallback = false
 
     // Chapter-based features
     private var chapters: [JellyfinChapter] = []
@@ -141,7 +140,7 @@ final class PlayerViewController: AVPlayerViewController {
                 self?.beginPlayback()
             case .failed:
                 print("[Player] Failed: \(item.error?.localizedDescription ?? "unknown")")
-                self?.tryFallbackOrShowError(item.error?.localizedDescription ?? "Failed to load media")
+                self?.showError(item.error?.localizedDescription ?? "Failed to load media")
             default:
                 break
             }
@@ -283,50 +282,7 @@ final class PlayerViewController: AVPlayerViewController {
         }
     }
 
-    // MARK: - Fallback & Error
-
-    private func tryFallbackOrShowError(_ message: String) {
-        guard !hasTriedFallback, let itemId else {
-            showError(message)
-            return
-        }
-
-        hasTriedFallback = true
-        print("[Player] Trying HLS transcode fallback...")
-
-        guard let fallbackURL = JellyfinAPI.shared.playbackURL(itemId: itemId) else {
-            showError(message)
-            return
-        }
-
-        streamURL = fallbackURL
-        statusObserver?.invalidate()
-        player?.pause()
-
-        let asset = AVURLAsset(url: fallbackURL)
-        let newItem = AVPlayerItem(asset: asset)
-        newItem.preferredForwardBufferDuration = 5
-
-        statusObserver = newItem.observe(\.status, options: [.new]) { [weak self] item, _ in
-            switch item.status {
-            case .readyToPlay:
-                print("[Player] Fallback ready to play")
-                self?.beginPlayback()
-            case .failed:
-                print("[Player] Fallback also failed")
-                self?.showError(item.error?.localizedDescription ?? "Failed to load media")
-            default:
-                break
-            }
-        }
-
-        let titleItem = AVMutableMetadataItem()
-        titleItem.identifier = .commonIdentifierTitle
-        titleItem.value = mediaTitle as NSString
-        newItem.externalMetadata = [titleItem]
-
-        player?.replaceCurrentItem(with: newItem)
-    }
+    // MARK: - Error
 
     private func showError(_ message: String) {
         let alert = UIAlertController(title: "Playback Error", message: message, preferredStyle: .alert)

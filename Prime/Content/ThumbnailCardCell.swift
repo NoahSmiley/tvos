@@ -2,13 +2,13 @@ import UIKit
 
 final class ThumbnailCardCell: UICollectionViewCell {
 
+    private let thumbContainer = UIView()
     private let thumbImageView = UIImageView()
     private let titleLabel = UILabel()
     private let subtitleLabel = UILabel()
     private let progressBar = UIView()
     private let progressFill = UIView()
     private var progressWidthConstraint: NSLayoutConstraint?
-    private var bottomGradientLayer: CAGradientLayer?
 
     private var loadTask: Task<Void, Never>?
 
@@ -20,48 +20,37 @@ final class ThumbnailCardCell: UICollectionViewCell {
     required init?(coder: NSCoder) { fatalError() }
 
     private func setupViews() {
-        contentView.layer.cornerRadius = 12
-        contentView.clipsToBounds = true
-        contentView.backgroundColor = UIColor(white: 0.12, alpha: 1)
+        contentView.backgroundColor = .clear
 
-        // Thumbnail (16:9 top portion)
+        // Thumbnail container — only this gets the rounded corners and focus
+        // shadow. Title sits underneath as plain text on the page background.
+        thumbContainer.layer.cornerRadius = 12
+        thumbContainer.clipsToBounds = true
+        thumbContainer.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(thumbContainer)
+
         thumbImageView.contentMode = .scaleAspectFill
         thumbImageView.clipsToBounds = true
-        thumbImageView.backgroundColor = UIColor(white: 0.15, alpha: 1)
+        thumbImageView.backgroundColor = UIColor(white: 0.12, alpha: 1)
         thumbImageView.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(thumbImageView)
+        thumbContainer.addSubview(thumbImageView)
 
-        // Bottom gradient on thumbnail
-        let gradientView = UIView()
-        gradientView.translatesAutoresizingMaskIntoConstraints = false
-        gradientView.isUserInteractionEnabled = false
-        contentView.addSubview(gradientView)
-
-        let gradient = CAGradientLayer()
-        gradient.colors = [UIColor.clear.cgColor, UIColor.black.withAlphaComponent(0.7).cgColor]
-        gradient.locations = [0.0, 1.0]
-        gradientView.layer.addSublayer(gradient)
-        bottomGradientLayer = gradient
-
-        // Title (show name for episodes, movie name for movies)
         titleLabel.font = AppTheme.font(22, weight: .semibold)
-        titleLabel.textColor = .white
+        titleLabel.textColor = UIColor(white: 0.85, alpha: 1)
         titleLabel.numberOfLines = 1
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(titleLabel)
 
-        // Subtitle (e.g. "S2:E5 Episode Title")
         subtitleLabel.font = AppTheme.font(18)
         subtitleLabel.textColor = UIColor(white: 0.55, alpha: 1)
         subtitleLabel.numberOfLines = 1
         subtitleLabel.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(subtitleLabel)
 
-        // Progress bar
-        progressBar.backgroundColor = UIColor(white: 0.15, alpha: 1)
+        progressBar.backgroundColor = UIColor.white.withAlphaComponent(0.2)
         progressBar.translatesAutoresizingMaskIntoConstraints = false
         progressBar.isHidden = true
-        contentView.addSubview(progressBar)
+        thumbContainer.addSubview(progressBar)
 
         progressFill.backgroundColor = AppTheme.textActive
         progressFill.translatesAutoresizingMaskIntoConstraints = false
@@ -71,27 +60,27 @@ final class ThumbnailCardCell: UICollectionViewCell {
         progressWidthConstraint = pw
 
         NSLayoutConstraint.activate([
-            thumbImageView.topAnchor.constraint(equalTo: contentView.topAnchor),
-            thumbImageView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            thumbImageView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            thumbImageView.heightAnchor.constraint(equalTo: contentView.widthAnchor, multiplier: 9.0 / 16.0),
+            thumbContainer.topAnchor.constraint(equalTo: contentView.topAnchor),
+            thumbContainer.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            thumbContainer.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            thumbContainer.heightAnchor.constraint(equalTo: contentView.widthAnchor, multiplier: 9.0 / 16.0),
 
-            gradientView.leadingAnchor.constraint(equalTo: thumbImageView.leadingAnchor),
-            gradientView.trailingAnchor.constraint(equalTo: thumbImageView.trailingAnchor),
-            gradientView.bottomAnchor.constraint(equalTo: thumbImageView.bottomAnchor),
-            gradientView.heightAnchor.constraint(equalToConstant: 60),
+            thumbImageView.topAnchor.constraint(equalTo: thumbContainer.topAnchor),
+            thumbImageView.leadingAnchor.constraint(equalTo: thumbContainer.leadingAnchor),
+            thumbImageView.trailingAnchor.constraint(equalTo: thumbContainer.trailingAnchor),
+            thumbImageView.bottomAnchor.constraint(equalTo: thumbContainer.bottomAnchor),
 
-            titleLabel.topAnchor.constraint(equalTo: thumbImageView.bottomAnchor, constant: 10),
-            titleLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 12),
-            titleLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -12),
+            titleLabel.topAnchor.constraint(equalTo: thumbContainer.bottomAnchor, constant: 14),
+            titleLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            titleLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
 
-            subtitleLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 3),
-            subtitleLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 12),
-            subtitleLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -12),
+            subtitleLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 4),
+            subtitleLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            subtitleLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
 
-            progressBar.bottomAnchor.constraint(equalTo: thumbImageView.bottomAnchor),
-            progressBar.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            progressBar.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            progressBar.bottomAnchor.constraint(equalTo: thumbContainer.bottomAnchor),
+            progressBar.leadingAnchor.constraint(equalTo: thumbContainer.leadingAnchor),
+            progressBar.trailingAnchor.constraint(equalTo: thumbContainer.trailingAnchor),
             progressBar.heightAnchor.constraint(equalToConstant: 3),
 
             progressFill.topAnchor.constraint(equalTo: progressBar.topAnchor),
@@ -99,11 +88,6 @@ final class ThumbnailCardCell: UICollectionViewCell {
             progressFill.bottomAnchor.constraint(equalTo: progressBar.bottomAnchor),
             pw
         ])
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        bottomGradientLayer?.frame = CGRect(x: 0, y: 0, width: contentView.bounds.width, height: 60)
     }
 
     func configure(with item: JellyfinItem) {
@@ -156,13 +140,15 @@ final class ThumbnailCardCell: UICollectionViewCell {
         coordinator.addCoordinatedAnimations({
             if self.isFocused {
                 self.transform = CGAffineTransform(scaleX: 1.05, y: 1.05)
-                self.contentView.layer.shadowColor = UIColor.white.cgColor
-                self.contentView.layer.shadowOpacity = 0.25
-                self.contentView.layer.shadowRadius = 16
-                self.contentView.layer.shadowOffset = .zero
+                self.thumbContainer.layer.shadowColor = UIColor.white.cgColor
+                self.thumbContainer.layer.shadowOpacity = 0.25
+                self.thumbContainer.layer.shadowRadius = 16
+                self.thumbContainer.layer.shadowOffset = .zero
+                self.titleLabel.textColor = .white
             } else {
                 self.transform = .identity
-                self.contentView.layer.shadowOpacity = 0
+                self.thumbContainer.layer.shadowOpacity = 0
+                self.titleLabel.textColor = UIColor(white: 0.85, alpha: 1)
             }
         }, completion: nil)
     }
