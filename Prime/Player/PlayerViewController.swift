@@ -192,7 +192,16 @@ final class PlayerViewController: AVPlayerViewController {
 
         if let itemId {
             let ticks = currentPositionTicks()
-            Task { await JellyfinAPI.shared.reportPlaybackStopped(itemId: itemId, positionTicks: ticks) }
+            Task {
+                await JellyfinAPI.shared.reportPlaybackStopped(itemId: itemId, positionTicks: ticks)
+                await MainActor.run {
+                    NotificationCenter.default.post(
+                        name: .playbackStateChanged,
+                        object: nil,
+                        userInfo: ["itemId": itemId]
+                    )
+                }
+            }
         }
     }
 

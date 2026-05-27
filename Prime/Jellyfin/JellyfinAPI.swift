@@ -241,6 +241,36 @@ final class JellyfinAPI {
         return response.items
     }
 
+    /// Returns the episode the user should play next: their resume episode if
+    /// any, otherwise the first unwatched episode after their last-played one.
+    /// Returns nil if the series has no episodes or every episode is watched.
+    func getNextUp(seriesId: String) async throws -> JellyfinItem? {
+        guard let userId else { throw JellyfinError.notConfigured }
+        let params: [String: String] = [
+            "UserId": userId,
+            "SeriesId": seriesId,
+            "Limit": "1",
+            "Fields": "Overview,MediaStreams,Chapters"
+        ]
+        let data = try await get(path: "Shows/NextUp", queryItems: params)
+        let response = try decoder.decode(JellyfinItemsResponse.self, from: data)
+        return response.items.first
+    }
+
+    /// Returns the very first episode of the series (S01E01), used as fallback
+    /// when NextUp returns nothing — e.g. a brand-new series with no NextUp yet.
+    func getFirstEpisode(seriesId: String) async throws -> JellyfinItem? {
+        guard let userId else { throw JellyfinError.notConfigured }
+        let params: [String: String] = [
+            "UserId": userId,
+            "Limit": "1",
+            "Fields": "Overview,MediaStreams,Chapters"
+        ]
+        let data = try await get(path: "Shows/\(seriesId)/Episodes", queryItems: params)
+        let response = try decoder.decode(JellyfinItemsResponse.self, from: data)
+        return response.items.first
+    }
+
     // MARK: - Playback
 
     /// Base URL used for streaming. Prefers the LAN host when actually reachable

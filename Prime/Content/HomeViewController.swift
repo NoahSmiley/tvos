@@ -23,6 +23,26 @@ final class HomeViewController: UIViewController {
         setupSkeletons()
         setupRows()
         loadContent()
+
+        NotificationCenter.default.addObserver(
+            forName: .playbackStateChanged,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in self?.reloadResumeRow() }
+    }
+
+    /// Refreshes the Continue Watching row only — used after returning from playback.
+    private func reloadResumeRow() {
+        Task {
+            do {
+                let resume = try await JellyfinAPI.shared.getResumeItems()
+                continueWatchingRow?.setItems(resume)
+                continueWatchingRow?.isHidden = resume.isEmpty
+                continueWatchingRow?.superview?.isHidden = resume.isEmpty
+            } catch {
+                print("[Home] reloadResumeRow: \(error)")
+            }
+        }
     }
 
     private func setupScrollView() {

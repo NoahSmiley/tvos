@@ -2,7 +2,7 @@ import UIKit
 
 final class DetailViewController: UIViewController {
 
-    private let item: JellyfinItem
+    private var item: JellyfinItem
 
     private let backdropImageView = UIImageView()
     private let bottomGradient = CAGradientLayer()
@@ -48,6 +48,39 @@ final class DetailViewController: UIViewController {
         setupScrollView()
         buildContent()
         loadData()
+
+        NotificationCenter.default.addObserver(
+            forName: .playbackStateChanged,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in self?.refreshAfterPlayback() }
+    }
+
+    /// Re-fetch the current item's userData (and reload the current season for
+    /// series) so resume positions and the Play/Resume label stay accurate
+    /// after the user returns from playback.
+    private func refreshAfterPlayback() {
+        Task {
+            do {
+                let fresh = try await JellyfinAPI.shared.getItem(id: item.id)
+                item = fresh
+                updatePlayButtonTitle()
+
+                if item.type == "Series", let seasonId = selectedSeasonId {
+                    episodes = try await JellyfinAPI.shared.getEpisodes(
+                        seriesId: item.id, seasonId: seasonId
+                    )
+                    rebuildEpisodeRows()
+                }
+            } catch {
+                print("[Detail] refreshAfterPlayback: \(error)")
+            }
+        }
+    }
+
+    private func updatePlayButtonTitle() {
+        let title = (item.userData?.playbackPositionTicks ?? 0) > 0 ? "Resume" : "Play"
+        playButton.style(title: title, icon: "play.fill", isPrimary: true)
     }
 
     override func viewDidLayoutSubviews() {
@@ -538,6 +571,10 @@ final class DetailViewController: UIViewController {
     // MARK: - Actions
 
     @objc private func playTapped() {
+        if item.type == "Series" {
+            playSeriesFromBestEpisode()
+            return
+        }
         guard let url = JellyfinAPI.shared.playbackURL(itemId: item.id) else { return }
         let playerVC = PlayerViewController(
             streamURL: url, itemId: item.id,
@@ -546,6 +583,32 @@ final class DetailViewController: UIViewController {
         )
         playerVC.configureChapters(from: item)
         present(playerVC, animated: true)
+    }
+
+    /// Resolve "which episode plays when the user hits Play on a series" via
+    /// Jellyfin's NextUp endpoint (resume episode → next unwatched), falling
+    /// back to S01E01 if NextUp is empty, then hand off to `playEpisode`.
+    private func playSeriesFromBestEpisode() {
+        // Disable the button while we resolve to avoid duplicate presents.
+        playButton.isEnabled = false
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.playButton.isEnabled = true }
+            do {
+                var target = try await JellyfinAPI.shared.getNextUp(seriesId: item.id)
+                if target == nil {
+                    target = try await JellyfinAPI.shared.getFirstEpisode(seriesId: item.id)
+                }
+
+                guard let episode = target else {
+                    print("[Detail] No playable episode found for series \(item.id)")
+                    return
+                }
+                playEpisode(episode)
+            } catch {
+                print("[Detail] playSeriesFromBestEpisode: \(error)")
+            }
+        }
     }
 
     override var preferredFocusEnvironments: [UIFocusEnvironment] {
