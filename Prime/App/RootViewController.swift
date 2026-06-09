@@ -39,7 +39,10 @@ final class RootViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = AppTheme.background
         observeBackgroundTheme { [weak self] color in self?.view.backgroundColor = color }
-        AmbientBackground.shared.install(in: view)
+        setupAurora()
+        // Artwork-color bleed sits on top of the aurora wash (so a focused
+        // poster tints the corner) but still behind all chrome/content.
+        AmbientBackground.shared.install(in: aurora)
         setupSidebar()
         setupSeparator()
         setupContentContainer()
@@ -50,7 +53,18 @@ final class RootViewController: UIViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        aurora.frame = view.bounds
         AmbientBackground.shared.layout()
+    }
+
+    private let aurora = AuroraBackground()
+
+    /// Aurora mesh-gradient wash at the very back, behind the artwork glow and
+    /// all content, so color is felt without muddying the foreground.
+    private func setupAurora() {
+        aurora.frame = view.bounds
+        aurora.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(aurora)
     }
 
     // MARK: - Layout

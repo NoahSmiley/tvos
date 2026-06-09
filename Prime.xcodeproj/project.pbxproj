@@ -87,11 +87,13 @@
 		A10000E5 /* RemoteStreamQuality.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000E5 /* RemoteStreamQuality.swift */; };
 		A10000E7 /* SurfChannelCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000E7 /* SurfChannelCard.swift */; };
 		A4082BFD9B7B3782F7898B76 /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66F368453FBAF70AE924CAA3 /* Keychain.swift */; };
+		B18AAD49FB48B8635578FC9C /* AuroraBackground.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2AC45C9AC448D311E8733950 /* AuroraBackground.swift */; };
 		B361A2671A6FC8C115C95766 /* AmbientBackground.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4104F227B4444489C8C3EB54 /* AmbientBackground.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		1FABB618597F4370D3D2C278 /* GlassView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GlassView.swift; sourceTree = "<group>"; };
+		2AC45C9AC448D311E8733950 /* AuroraBackground.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AuroraBackground.swift; sourceTree = "<group>"; };
 		4104F227B4444489C8C3EB54 /* AmbientBackground.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AmbientBackground.swift; sourceTree = "<group>"; };
 		66F368453FBAF70AE924CAA3 /* Keychain.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Keychain.swift; path = Keychain.swift; sourceTree = "<group>"; };
 		868B16B006639DD967C27A2A /* UpNextCardView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = UpNextCardView.swift; sourceTree = "<group>"; };
@@ -313,6 +315,7 @@
 				AC2746C0ECAC496F8D569184 /* EmptyStateView.swift */,
 				4104F227B4444489C8C3EB54 /* AmbientBackground.swift */,
 				1FABB618597F4370D3D2C278 /* GlassView.swift */,
+				2AC45C9AC448D311E8733950 /* AuroraBackground.swift */,
 			);
 			path = Content;
 			sourceTree = "<group>";
@@ -521,6 +524,7 @@
 				B361A2671A6FC8C115C95766 /* AmbientBackground.swift in Sources */,
 				78330C11206EB8865AA6FC48 /* UpNextCardView.swift in Sources */,
 				3E76BCB383C46AA5E94F7B61 /* GlassView.swift in Sources */,
+				B18AAD49FB48B8635578FC9C /* AuroraBackground.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

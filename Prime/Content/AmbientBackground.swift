@@ -23,7 +23,9 @@ final class AmbientBackground {
         gradient.endPoint = CGPoint(x: 0.0, y: 1.0)
         gradient.colors = [UIColor.clear.cgColor, UIColor.clear.cgColor]
         gradient.opacity = 0
-        view.layer.insertSublayer(gradient, at: 0)
+        // On top of the host's existing layers (e.g. the aurora blobs) so the
+        // focused-artwork tint reads, but still behind sibling subviews/content.
+        view.layer.addSublayer(gradient)
         installed = true
         layout()
     }
