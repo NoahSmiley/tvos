@@ -36,9 +36,10 @@ final class GlassView: UIView {
         blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addSubview(blur)
 
-        // A faint warm tint over the blur deepens it and adds the "expensive"
-        // warmth — pure blur reads cold/gray.
-        tint.backgroundColor = AppTheme.surfaceWarm.withAlphaComponent(0.35)
+        // A deep, near-opaque dark tint over the blur. Over dark content the
+        // blur alone reads as muddy gray noise; a clean dark tint keeps the
+        // chrome crisp and lets the gold accent read sharply.
+        tint.backgroundColor = UIColor.black.withAlphaComponent(0.55)
         tint.frame = bounds
         tint.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addSubview(tint)

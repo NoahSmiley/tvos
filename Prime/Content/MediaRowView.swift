@@ -17,14 +17,15 @@ final class MediaRowView: UIView {
 
         let layout = UICollectionViewFlowLayout()
         layout.scrollDirection = .horizontal
-        layout.minimumInteritemSpacing = 44
-        layout.minimumLineSpacing = 44
+        // Generous gutters — negative space reads as expensive.
+        layout.minimumInteritemSpacing = 56
+        layout.minimumLineSpacing = 56
 
         switch style {
         case .poster:
-            layout.itemSize = CGSize(width: 400, height: 600)
+            layout.itemSize = CGSize(width: 440, height: 660)
         case .thumbnail:
-            layout.itemSize = CGSize(width: 480, height: 330)
+            layout.itemSize = CGSize(width: 540, height: 372)
         }
 
         collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
@@ -32,7 +33,7 @@ final class MediaRowView: UIView {
         super.init(frame: .zero)
 
         titleLabel.text = title
-        titleLabel.font = AppTheme.font(32, weight: .bold)
+        titleLabel.font = AppTheme.font(30, weight: .bold)
         titleLabel.textColor = .white
 
         collectionView.backgroundColor = .clear
@@ -49,13 +50,13 @@ final class MediaRowView: UIView {
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         collectionView.translatesAutoresizingMaskIntoConstraints = false
 
-        let rowHeight: CGFloat = style == .poster ? 630 : 350
+        let rowHeight: CGFloat = style == .poster ? 700 : 400
 
         NSLayoutConstraint.activate([
             titleLabel.topAnchor.constraint(equalTo: topAnchor),
             titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor),
 
-            collectionView.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 16),
+            collectionView.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 20),
             collectionView.leadingAnchor.constraint(equalTo: leadingAnchor),
             collectionView.trailingAnchor.constraint(equalTo: trailingAnchor),
             collectionView.bottomAnchor.constraint(equalTo: bottomAnchor),

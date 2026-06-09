@@ -85,7 +85,7 @@ final class HomeViewController: UIViewController {
         ])
 
         contentStack.axis = .vertical
-        contentStack.spacing = 32
+        contentStack.spacing = 56   // generous vertical rhythm between rows
         contentStack.translatesAutoresizingMaskIntoConstraints = false
         scrollView.addSubview(contentStack)
 

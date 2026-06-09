@@ -64,7 +64,7 @@ final class LiveTVViewController: UIViewController {
         view.addSubview(scrollView)
 
         contentStack.axis = .vertical
-        contentStack.spacing = 40
+        contentStack.spacing = 56
         contentStack.translatesAutoresizingMaskIntoConstraints = false
         scrollView.addSubview(contentStack)
 
@@ -132,7 +132,7 @@ final class LiveTVViewController: UIViewController {
 
         let row = UIStackView()
         row.axis = .horizontal
-        row.spacing = 24
+        row.spacing = 36
         row.translatesAutoresizingMaskIntoConstraints = false
         wrapper.addSubview(row)
 
@@ -362,7 +362,7 @@ final class LiveTVViewController: UIViewController {
 
         let row = UIStackView()
         row.axis = .horizontal
-        row.spacing = 24
+        row.spacing = 36
         row.translatesAutoresizingMaskIntoConstraints = false
         scroll.addSubview(row)
 
@@ -422,7 +422,7 @@ final class LiveTVViewController: UIViewController {
 
         let row = UIStackView()
         row.axis = .horizontal
-        row.spacing = 24
+        row.spacing = 36
         row.translatesAutoresizingMaskIntoConstraints = false
         scroll.addSubview(row)
 

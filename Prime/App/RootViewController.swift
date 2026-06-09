@@ -40,7 +40,6 @@ final class RootViewController: UIViewController {
         view.backgroundColor = AppTheme.background
         observeBackgroundTheme { [weak self] color in self?.view.backgroundColor = color }
         AmbientBackground.shared.install(in: view)
-        setupGrain()
         setupSidebar()
         setupSeparator()
         setupContentContainer()
@@ -52,30 +51,6 @@ final class RootViewController: UIViewController {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         AmbientBackground.shared.layout()
-        grainView.frame = view.bounds
-        vignette.frame = view.bounds
-        // Keep the film-grain texture above content (texture sits on top of the
-        // whole frame); the vignette stays a background sublayer.
-        view.bringSubviewToFront(grainView)
-    }
-
-    private let grainView = GrainView()
-    private let vignette = CAGradientLayer()
-
-    /// Film-grain overlay + a soft vignette sit above the ambient glow but below
-    /// all content, so the whole app reads as graded film rather than flat black.
-    private func setupGrain() {
-        // Radial vignette — subtle corner darkening like a graded frame.
-        vignette.type = .radial
-        vignette.colors = [UIColor.clear.cgColor, UIColor.black.withAlphaComponent(0.35).cgColor]
-        vignette.locations = [0.65, 1.0]
-        vignette.startPoint = CGPoint(x: 0.5, y: 0.5)
-        vignette.endPoint = CGPoint(x: 1.0, y: 1.0)
-        view.layer.addSublayer(vignette)
-
-        grainView.frame = view.bounds
-        grainView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.addSubview(grainView)
     }
 
     // MARK: - Layout

@@ -52,7 +52,7 @@ final class ImageLoader {
         let result = await task.value
 
         queue.sync(flags: .barrier) {
-            activeTasks.removeValue(forKey: mapKey)
+            _ = activeTasks.removeValue(forKey: mapKey)
         }
 
         return result

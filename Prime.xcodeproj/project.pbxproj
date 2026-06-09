@@ -11,7 +11,6 @@
 		0B9D446C578859ED48CE274D /* UIView+Focus.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6E4037C0E0EE7A889895CFF /* UIView+Focus.swift */; };
 		3E76BCB383C46AA5E94F7B61 /* GlassView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FABB618597F4370D3D2C278 /* GlassView.swift */; };
 		78330C11206EB8865AA6FC48 /* UpNextCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 868B16B006639DD967C27A2A /* UpNextCardView.swift */; };
-		8F96C8318944F95BFC10A74A /* GrainView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A49FB57053578C1BF3E3EFF /* GrainView.swift */; };
 		8FF65C6ADA55C63B1F502084 /* EmptyStateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC2746C0ECAC496F8D569184 /* EmptyStateView.swift */; };
 		A1000001 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000001 /* AppDelegate.swift */; };
 		A1000002 /* RootViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000002 /* RootViewController.swift */; };
@@ -94,7 +93,6 @@
 /* Begin PBXFileReference section */
 		1FABB618597F4370D3D2C278 /* GlassView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GlassView.swift; sourceTree = "<group>"; };
 		4104F227B4444489C8C3EB54 /* AmbientBackground.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AmbientBackground.swift; sourceTree = "<group>"; };
-		5A49FB57053578C1BF3E3EFF /* GrainView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GrainView.swift; sourceTree = "<group>"; };
 		66F368453FBAF70AE924CAA3 /* Keychain.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Keychain.swift; path = Keychain.swift; sourceTree = "<group>"; };
 		868B16B006639DD967C27A2A /* UpNextCardView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = UpNextCardView.swift; sourceTree = "<group>"; };
 		AC2746C0ECAC496F8D569184 /* EmptyStateView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = EmptyStateView.swift; sourceTree = "<group>"; };
@@ -315,7 +313,6 @@
 				AC2746C0ECAC496F8D569184 /* EmptyStateView.swift */,
 				4104F227B4444489C8C3EB54 /* AmbientBackground.swift */,
 				1FABB618597F4370D3D2C278 /* GlassView.swift */,
-				5A49FB57053578C1BF3E3EFF /* GrainView.swift */,
 			);
 			path = Content;
 			sourceTree = "<group>";
@@ -524,7 +521,6 @@
 				B361A2671A6FC8C115C95766 /* AmbientBackground.swift in Sources */,
 				78330C11206EB8865AA6FC48 /* UpNextCardView.swift in Sources */,
 				3E76BCB383C46AA5E94F7B61 /* GlassView.swift in Sources */,
-				8F96C8318944F95BFC10A74A /* GrainView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
