@@ -14,41 +14,40 @@ final class SidebarViewController: UIViewController {
 
     // MARK: - Lifecycle
 
-    private let glass = GlassView(style: .chrome, cornerRadius: 0)
-    private let edgeHairline = UIView()
+    /// A soft left-edge scrim instead of an opaque slab. The aurora/content
+    /// flows continuously *underneath* the rail (no hard seam like before);
+    /// this gradient just darkens the far-left enough to keep labels legible,
+    /// fading to fully transparent at the trailing edge — the way Apple TV and
+    /// Netflix fade their nav into the content rather than carving a flat box.
+    private let scrim = CAGradientLayer()
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
-        setupGlassBackground()
+        setupScrim()
         setupMenu()
         setupCollapseButton()
         selectDestination(.home, animated: false)
     }
 
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        scrim.frame = view.bounds
+    }
+
     // MARK: - Setup
 
-    /// Frosted-glass backing so the rail floats over the content/artwork, with
-    /// a gold-tinted hairline down its trailing edge.
-    private func setupGlassBackground() {
-        glass.translatesAutoresizingMaskIntoConstraints = false
-        view.insertSubview(glass, at: 0)
-
-        edgeHairline.backgroundColor = AppTheme.hairline
-        edgeHairline.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(edgeHairline)
-
-        NSLayoutConstraint.activate([
-            glass.topAnchor.constraint(equalTo: view.topAnchor),
-            glass.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            glass.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            glass.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-
-            edgeHairline.topAnchor.constraint(equalTo: view.topAnchor),
-            edgeHairline.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            edgeHairline.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            edgeHairline.widthAnchor.constraint(equalToConstant: 1)
-        ])
+    private func setupScrim() {
+        scrim.colors = [
+            UIColor.black.withAlphaComponent(0.92).cgColor,
+            UIColor.black.withAlphaComponent(0.82).cgColor,
+            UIColor.black.withAlphaComponent(0.0).cgColor
+        ]
+        scrim.locations = [0.0, 0.45, 1.0]
+        scrim.startPoint = CGPoint(x: 0, y: 0.5)
+        scrim.endPoint = CGPoint(x: 1, y: 0.5)
+        scrim.frame = view.bounds
+        view.layer.insertSublayer(scrim, at: 0)
     }
 
     private func setupMenu() {

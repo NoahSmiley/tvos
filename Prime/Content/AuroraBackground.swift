@@ -54,8 +54,8 @@ final class AuroraBackground: UIView {
             // Opacity is deliberately low — the blobs overlap and the sum should
             // read as a faint wash, never a solid color field.
             g.colors = [
-                color.withAlphaComponent(0.45).cgColor,
-                color.withAlphaComponent(0.18).cgColor,
+                color.withAlphaComponent(0.28).cgColor,
+                color.withAlphaComponent(0.10).cgColor,
                 color.withAlphaComponent(0.0).cgColor
             ]
             g.locations = [0.0, 0.45, 1.0]
@@ -66,8 +66,8 @@ final class AuroraBackground: UIView {
                               drift: spec.drift, duration: spec.dur))
         }
 
-        // Keep the whole aurora subtle overall.
-        layer.opacity = 0.7
+        // Keep the whole aurora a faint wash — felt, not seen.
+        layer.opacity = 0.5
     }
 
     override func layoutSubviews() {
