@@ -4,6 +4,10 @@ final class MediaRowView: UIView {
 
     weak var delegate: MediaRowDelegate?
 
+    /// When set, selection calls this instead of the delegate — for rows whose
+    /// cards act immediately (Continue Watching resumes playback, not browse).
+    var onSelect: ((JellyfinItem) -> Void)?
+
     private let titleLabel = UILabel()
     private let collectionView: UICollectionView
     private let style: MediaRowStyle
@@ -126,6 +130,11 @@ extension MediaRowView: UICollectionViewDataSource, UICollectionViewDelegate {
     }
 
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
-        delegate?.mediaRowDidSelectItem(items[indexPath.item])
+        let item = items[indexPath.item]
+        if let onSelect {
+            onSelect(item)
+        } else {
+            delegate?.mediaRowDidSelectItem(item)
+        }
     }
 }

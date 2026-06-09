@@ -8,6 +8,9 @@ final class ThumbnailCardCell: UICollectionViewCell {
     private let subtitleLabel = UILabel()
     private let progressBar = UIView()
     private let progressFill = UIView()
+    /// Centered play glyph revealed on focus — selection resumes playback
+    /// immediately, and the glyph says so.
+    private let playOverlay = UIImageView()
     private var progressWidthConstraint: NSLayoutConstraint?
 
     private var loadTask: Task<Void, Never>?
@@ -57,6 +60,19 @@ final class ThumbnailCardCell: UICollectionViewCell {
         progressFill.translatesAutoresizingMaskIntoConstraints = false
         progressBar.addSubview(progressFill)
 
+        playOverlay.image = UIImage(
+            systemName: "play.circle.fill",
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 58, weight: .regular)
+        )
+        playOverlay.tintColor = UIColor(white: 1, alpha: 0.95)
+        playOverlay.alpha = 0
+        playOverlay.layer.shadowColor = UIColor.black.cgColor
+        playOverlay.layer.shadowOpacity = 0.55
+        playOverlay.layer.shadowRadius = 14
+        playOverlay.layer.shadowOffset = .zero
+        playOverlay.translatesAutoresizingMaskIntoConstraints = false
+        thumbContainer.addSubview(playOverlay)
+
         let pw = progressFill.widthAnchor.constraint(equalToConstant: 0)
         progressWidthConstraint = pw
 
@@ -87,7 +103,10 @@ final class ThumbnailCardCell: UICollectionViewCell {
             progressFill.topAnchor.constraint(equalTo: progressBar.topAnchor),
             progressFill.leadingAnchor.constraint(equalTo: progressBar.leadingAnchor),
             progressFill.bottomAnchor.constraint(equalTo: progressBar.bottomAnchor),
-            pw
+            pw,
+
+            playOverlay.centerXAnchor.constraint(equalTo: thumbContainer.centerXAnchor),
+            playOverlay.centerYAnchor.constraint(equalTo: thumbContainer.centerYAnchor)
         ])
     }
 
@@ -150,10 +169,12 @@ final class ThumbnailCardCell: UICollectionViewCell {
                 self.transform = CGAffineTransform(scaleX: 1.07, y: 1.07)
                 Shadow.lifted.apply(to: self.thumbContainer.layer)
                 self.titleLabel.textColor = .white
+                self.playOverlay.alpha = 1
             } else {
                 self.transform = .identity
                 self.thumbContainer.layer.shadowOpacity = 0
                 self.titleLabel.textColor = UIColor(white: 0.85, alpha: 1)
+                self.playOverlay.alpha = 0
             }
         }, completion: nil)
 

@@ -22,6 +22,9 @@ final class SidebarViewController: UIViewController {
     private let scrim = CAGradientLayer()
 
     private let wordmark = UILabel()
+    /// "P." stand-in shown while the rail is collapsed, so the brand never
+    /// fully disappears from the screen.
+    private let monogram = UILabel()
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -48,9 +51,27 @@ final class SidebarViewController: UIViewController {
         wordmark.attributedText = text
         wordmark.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(wordmark)
+
+        let mono = NSMutableAttributedString(string: "P", attributes: [
+            .font: AppTheme.font(26, weight: .bold),
+            .foregroundColor: UIColor.white
+        ])
+        mono.append(NSAttributedString(string: ".", attributes: [
+            .font: AppTheme.font(26, weight: .bold),
+            .foregroundColor: AppTheme.accent
+        ]))
+        monogram.attributedText = mono
+        monogram.alpha = 0
+        monogram.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(monogram)
+
         NSLayoutConstraint.activate([
             wordmark.topAnchor.constraint(equalTo: view.topAnchor, constant: 48),
-            wordmark.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 26)
+            wordmark.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 26),
+            // Centered on the collapsed 88pt rail (44 from the screen edge),
+            // vertically aligned with the wordmark it swaps with.
+            monogram.centerYAnchor.constraint(equalTo: wordmark.centerYAnchor),
+            monogram.centerXAnchor.constraint(equalTo: view.leadingAnchor, constant: 44)
         ])
     }
 
@@ -167,6 +188,7 @@ final class SidebarViewController: UIViewController {
         isExpanded = expanded
         collapseButton.alpha = expanded ? 1 : 0
         wordmark.alpha = expanded ? 1 : 0   // wordmark would be clipped when collapsed
+        monogram.alpha = expanded ? 0 : 1   // …the monogram takes its place
 
         for button in menuButtons {
             button.setExpanded(expanded)

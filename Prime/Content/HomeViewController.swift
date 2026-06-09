@@ -146,6 +146,11 @@ final class HomeViewController: UIViewController {
 
         continueWatchingRow = MediaRowView(title: "Continue Watching", style: .thumbnail)
         continueWatchingRow?.delegate = self
+        // The row's whole purpose is resuming — selection plays immediately
+        // (the series page stays reachable from Latest Shows / Library).
+        continueWatchingRow?.onSelect = { [weak self] item in
+            self?.resumePlayback(of: item)
+        }
         continueWatchingRow?.isHidden = true
         contentStack.addArrangedSubview(paddedWrapper(continueWatchingRow!))
 
@@ -291,6 +296,25 @@ final class HomeViewController: UIViewController {
     }
 
     private var revealedRowCount = 0
+
+    // MARK: - Playback
+
+    /// Resumes a Continue Watching item from its saved position.
+    private func resumePlayback(of item: JellyfinItem) {
+        guard let url = JellyfinAPI.shared.playbackURL(itemId: item.id) else { return }
+        let title: String
+        if item.type == "Episode", let s = item.parentIndexNumber, let e = item.indexNumber {
+            title = "S\(s)E\(e) - \(item.name)"
+        } else {
+            title = item.seriesName ?? item.name
+        }
+        let playerVC = PlayerViewController(
+            streamURL: url, itemId: item.id, title: title,
+            startPositionTicks: item.userData?.playbackPositionTicks ?? 0
+        )
+        playerVC.configureChapters(from: item)
+        present(playerVC, animated: true)
+    }
 
     // MARK: - Hero
 

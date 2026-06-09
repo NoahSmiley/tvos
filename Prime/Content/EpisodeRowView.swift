@@ -20,6 +20,9 @@ final class EpisodeRowView: UIView {
     /// to indicate the episode is fully watched.
     private let watchedBadge = UIImageView()
 
+    /// Centered play glyph revealed on focus — episodes play on select.
+    private let playOverlay = UIImageView()
+
     private var loadTask: Task<Void, Never>?
 
     private let thumbWidth: CGFloat = 320
@@ -78,6 +81,19 @@ final class EpisodeRowView: UIView {
         watchedBadge.isHidden = true
         watchedBadge.translatesAutoresizingMaskIntoConstraints = false
         thumbImageView.addSubview(watchedBadge)
+
+        playOverlay.image = UIImage(
+            systemName: "play.circle.fill",
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 46, weight: .regular)
+        )
+        playOverlay.tintColor = UIColor(white: 1, alpha: 0.95)
+        playOverlay.alpha = 0
+        playOverlay.layer.shadowColor = UIColor.black.cgColor
+        playOverlay.layer.shadowOpacity = 0.55
+        playOverlay.layer.shadowRadius = 12
+        playOverlay.layer.shadowOffset = .zero
+        playOverlay.translatesAutoresizingMaskIntoConstraints = false
+        thumbImageView.addSubview(playOverlay)
 
         // Episode badge — quiet glass chip ("E1"), not a loud white block
         badgeContainer.backgroundColor = UIColor.white.withAlphaComponent(0.12)
@@ -165,6 +181,9 @@ final class EpisodeRowView: UIView {
             watchedBadge.widthAnchor.constraint(equalToConstant: 32),
             watchedBadge.heightAnchor.constraint(equalToConstant: 32),
 
+            playOverlay.centerXAnchor.constraint(equalTo: thumbImageView.centerXAnchor),
+            playOverlay.centerYAnchor.constraint(equalTo: thumbImageView.centerYAnchor),
+
             badgeLabel.topAnchor.constraint(equalTo: badgeContainer.topAnchor, constant: 4),
             badgeLabel.bottomAnchor.constraint(equalTo: badgeContainer.bottomAnchor, constant: -4),
             badgeLabel.leadingAnchor.constraint(equalTo: badgeContainer.leadingAnchor, constant: 10),
@@ -229,10 +248,12 @@ final class EpisodeRowView: UIView {
                 self.bgView.backgroundColor = AppTheme.Elevation.low
                 self.transform = CGAffineTransform(scaleX: 1.015, y: 1.015)
                 Shadow.soft.apply(to: self.bgView.layer)
+                self.playOverlay.alpha = 1
             } else {
                 self.bgView.backgroundColor = .clear
                 self.transform = .identity
                 self.bgView.layer.shadowOpacity = 0
+                self.playOverlay.alpha = 0
             }
         }, completion: nil)
     }
