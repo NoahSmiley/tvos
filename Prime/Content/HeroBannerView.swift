@@ -19,6 +19,13 @@ final class HeroBannerView: UIView {
     private var currentIndex = 0
     private var cycleTimer: Timer?
     private var loadTask: Task<Void, Never>?
+    private var heightConstraint: NSLayoutConstraint!
+
+    /// Sets the hero's height (driven from Home as a fraction of screen height
+    /// so the hero feels immersive on any tvOS resolution).
+    func setHeight(_ height: CGFloat) {
+        heightConstraint.constant = height
+    }
 
     // Card width drives height via 16:9 aspect ratio
     private let bgColor = AppTheme.background
@@ -49,11 +56,17 @@ final class HeroBannerView: UIView {
         imageView.translatesAutoresizingMaskIntoConstraints = false
         cardView.addSubview(imageView)
 
-        // Bottom gradient — fades art into the page background.
+        // Bottom gradient — a long fade so the hero melts continuously into the
+        // page below it (no hard banner edge). Ends fully at the page color.
         let bg = bgColor.cgColor
         let clear = UIColor.clear.cgColor
-        bottomGradient.colors = [clear, clear, UIColor(white: 0.02, alpha: 0.75).cgColor, bg]
-        bottomGradient.locations = [0.0, 0.45, 0.82, 1.0]
+        bottomGradient.colors = [
+            clear,
+            UIColor(white: 0.02, alpha: 0.4).cgColor,
+            UIColor(white: 0.02, alpha: 0.85).cgColor,
+            bg
+        ]
+        bottomGradient.locations = [0.0, 0.5, 0.78, 1.0]
         imageView.layer.addSublayer(bottomGradient)
 
         // Left-side scrim — guarantees the title/metadata column stays legible
@@ -106,12 +119,14 @@ final class HeroBannerView: UIView {
         dotsStack.translatesAutoresizingMaskIntoConstraints = false
         cardView.addSubview(dotsStack)
 
+        heightConstraint = cardView.heightAnchor.constraint(equalToConstant: 620)
+
         NSLayoutConstraint.activate([
             // Card — edge to edge, taller for a cinematic feel
             cardView.topAnchor.constraint(equalTo: topAnchor),
             cardView.leadingAnchor.constraint(equalTo: leadingAnchor),
             cardView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            cardView.heightAnchor.constraint(equalToConstant: 620),
+            heightConstraint,
             bottomAnchor.constraint(equalTo: cardView.bottomAnchor),
 
             // Image pinned to top, extends below card — card clips the bottom
@@ -135,9 +150,11 @@ final class HeroBannerView: UIView {
             metaLabel.leadingAnchor.constraint(equalTo: cardView.leadingAnchor, constant: Layout.gutter),
             metaLabel.bottomAnchor.constraint(equalTo: watchButton.topAnchor, constant: -18),
 
-            // Watch button
+            // Watch button — sits in the lower third, well clear of the card's
+            // bottom edge so the lower ~160pt stays pure fade for the first
+            // content row to overlap into.
             watchButton.leadingAnchor.constraint(equalTo: cardView.leadingAnchor, constant: Layout.gutter),
-            watchButton.bottomAnchor.constraint(equalTo: cardView.bottomAnchor, constant: -44),
+            watchButton.bottomAnchor.constraint(equalTo: cardView.bottomAnchor, constant: -190),
 
             // Page dots
             dotsStack.trailingAnchor.constraint(equalTo: cardView.trailingAnchor, constant: -Layout.gutter),

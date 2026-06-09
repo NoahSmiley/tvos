@@ -90,12 +90,22 @@ final class HomeViewController: UIViewController {
         scrollView.addSubview(contentStack)
 
         NSLayoutConstraint.activate([
-            contentStack.topAnchor.constraint(equalTo: scrollView.topAnchor, constant: 20),
+            // No top inset — the hero starts at the very top edge, full-bleed.
+            contentStack.topAnchor.constraint(equalTo: scrollView.topAnchor),
             contentStack.leadingAnchor.constraint(equalTo: scrollView.leadingAnchor),
             contentStack.trailingAnchor.constraint(equalTo: scrollView.trailingAnchor),
             contentStack.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor, constant: -60),
             contentStack.widthAnchor.constraint(equalTo: scrollView.widthAnchor)
         ])
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        // Immersive hero: ~68% of screen height. Driven here so it scales with
+        // resolution. The first row overlaps the hero's faded bottom edge so
+        // the page reads as one continuous cinematic surface.
+        guard view.bounds.height > 0 else { return }
+        heroBanner.setHeight(view.bounds.height * 0.68)
     }
 
     private func setupSkeletons() {
@@ -127,6 +137,9 @@ final class HomeViewController: UIViewController {
         heroBanner.isHidden = true
         heroBanner.translatesAutoresizingMaskIntoConstraints = false
         contentStack.addArrangedSubview(heroBanner)
+        // Pull the first row up *into* the hero's faded bottom so there's no
+        // hard banner edge — the content surface is continuous.
+        contentStack.setCustomSpacing(-140, after: heroBanner)
 
         continueWatchingRow = MediaRowView(title: "Continue Watching", style: .thumbnail)
         continueWatchingRow?.delegate = self
