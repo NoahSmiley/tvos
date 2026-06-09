@@ -21,13 +21,37 @@ final class SidebarViewController: UIViewController {
     /// Netflix fade their nav into the content rather than carving a flat box.
     private let scrim = CAGradientLayer()
 
+    private let wordmark = UILabel()
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
         setupScrim()
+        setupWordmark()
         setupMenu()
         setupCollapseButton()
         selectDestination(.home, animated: false)
+    }
+
+    /// Brand mark anchoring the rail — every premium app has one. Type-based
+    /// "PRIME" with wide tracking and a gold accent dot reads as a logo.
+    private func setupWordmark() {
+        let text = NSMutableAttributedString(string: "PRIME", attributes: [
+            .font: AppTheme.font(26, weight: .bold),
+            .foregroundColor: UIColor.white,
+            .kern: 4.0
+        ])
+        text.append(NSAttributedString(string: ".", attributes: [
+            .font: AppTheme.font(26, weight: .bold),
+            .foregroundColor: AppTheme.accent
+        ]))
+        wordmark.attributedText = text
+        wordmark.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(wordmark)
+        NSLayoutConstraint.activate([
+            wordmark.topAnchor.constraint(equalTo: view.topAnchor, constant: 48),
+            wordmark.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 26)
+        ])
     }
 
     override func viewDidLayoutSubviews() {
@@ -80,7 +104,8 @@ final class SidebarViewController: UIViewController {
         stackView.translatesAutoresizingMaskIntoConstraints = false
 
         NSLayoutConstraint.activate([
-            stackView.topAnchor.constraint(equalTo: view.topAnchor, constant: 50),
+            // Sits below the wordmark.
+            stackView.topAnchor.constraint(equalTo: view.topAnchor, constant: 128),
             stackView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
             stackView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
             stackView.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -120)
@@ -133,6 +158,7 @@ final class SidebarViewController: UIViewController {
     func setSidebarExpanded(_ expanded: Bool) {
         isExpanded = expanded
         collapseButton.alpha = expanded ? 1 : 0
+        wordmark.alpha = expanded ? 1 : 0   // wordmark would be clipped when collapsed
 
         for button in menuButtons {
             button.setExpanded(expanded)

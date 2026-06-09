@@ -245,14 +245,17 @@ final class HeroBannerView: UIView {
         let result = NSMutableAttributedString()
         for (i, part) in parts.enumerated() {
             if i > 0 {
-                result.append(NSAttributedString(string: "   ·   ", attributes: [
+                // Smaller, gold, slightly raised bullet — a refined separator,
+                // not same-size text dots.
+                result.append(NSAttributedString(string: "  •  ", attributes: [
                     .foregroundColor: AppTheme.accent,
-                    .font: AppTheme.font(21, weight: .bold)
+                    .font: AppTheme.font(14, weight: .bold)
                 ]))
             }
             result.append(NSAttributedString(string: part, attributes: [
-                .foregroundColor: UIColor(white: 0.88, alpha: 1),
-                .font: AppTheme.font(21, weight: .semibold)
+                .foregroundColor: UIColor(white: 0.92, alpha: 1),
+                .font: AppTheme.font(22, weight: .semibold),
+                .kern: 0.3
             ]))
         }
         return result

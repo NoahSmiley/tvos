@@ -13,7 +13,7 @@ final class SidebarMenuButton: UIButton {
     private var iconLeadingConstraint: NSLayoutConstraint!
     private var iconCenterXConstraint: NSLayoutConstraint!
 
-    private let restingColor = UIColor(white: 0.5, alpha: 1)
+    private let restingColor = UIColor(white: 0.64, alpha: 1)
 
     init(destination: SidebarDestination) {
         self.destination = destination

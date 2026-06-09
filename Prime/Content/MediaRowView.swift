@@ -32,9 +32,13 @@ final class MediaRowView: UIView {
 
         super.init(frame: .zero)
 
-        titleLabel.text = title
-        titleLabel.font = AppTheme.font(30, weight: .bold)
-        titleLabel.textColor = .white
+        // Row headers: slightly tighter tracking + a touch softer than pure
+        // white reads as 'designed', the way Apple labels its shelves.
+        titleLabel.attributedText = NSAttributedString(string: title, attributes: [
+            .font: AppTheme.font(28, weight: .bold),
+            .foregroundColor: UIColor(white: 0.95, alpha: 1),
+            .kern: -0.3
+        ])
 
         collectionView.backgroundColor = .clear
         collectionView.showsHorizontalScrollIndicator = false
