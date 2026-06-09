@@ -20,10 +20,13 @@ final class AmbientBackground {
         host = view
         gradient.type = .radial
         gradient.startPoint = CGPoint(x: 0.85, y: 0.1)   // top-right anchor
-        gradient.endPoint = CGPoint(x: 0.0, y: 1.0)
+        // Radius reaches ~half the screen — a corner atmosphere. Spanning the
+        // full diagonal washed a colored veil under content and section
+        // headers on the far side of the page.
+        gradient.endPoint = CGPoint(x: 0.35, y: 0.65)
         gradient.colors = [UIColor.clear.cgColor, UIColor.clear.cgColor]
         gradient.opacity = 0
-        // On top of the host's existing layers (e.g. the aurora blobs) so the
+        // On top of the host's existing layers (the dark canvas) so the
         // focused-artwork tint reads, but still behind sibling subviews/content.
         view.layer.addSublayer(gradient)
         installed = true
@@ -40,9 +43,9 @@ final class AmbientBackground {
     func apply(_ color: UIColor) {
         guard installed else { return }
 
-        // Cap saturation/brightness so the tint stays atmospheric. Slightly
-        // stronger now that it's the only color in an otherwise-mono canvas.
-        let tint = color.withAlphaComponent(0.26)
+        // Cap saturation/brightness so the tint stays atmospheric — a corner
+        // glow, never a wash that tints text elsewhere on the page.
+        let tint = color.withAlphaComponent(0.2)
 
         let colorAnim = CABasicAnimation(keyPath: "colors")
         colorAnim.fromValue = gradient.colors

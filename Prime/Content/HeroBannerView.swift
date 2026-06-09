@@ -192,32 +192,18 @@ final class HeroBannerView: UIView {
 
     // MARK: - Scroll choreography
 
-    /// Drives the hero's exit as the page scrolls. The backdrop lags the
-    /// scroll (the behind-glass depth cue) while the editorial layer — logo,
-    /// meta, synopsis, button — clears out *fast*, so rows scrolling up pass
-    /// over a quiet dimmed image, never over legible text.
-    func applyScrollEffect(offset y: CGFloat) {
-        guard y > 0 else {
-            transform = .identity
-            setEditorialAlpha(1)
-            imageView.alpha = 1
-            return
-        }
-        transform = CGAffineTransform(translationX: 0, y: y * 0.45)
-        // Text is fully gone within ~120pt of scroll — well before the first
-        // row's titles can reach its altitude.
-        setEditorialAlpha(max(0, 1 - y / 120))
-        // The image dims on a longer ramp; rows pass over a dark still.
-        imageView.alpha = max(0.1, 1 - y / 560)
-    }
+    /// Tracked so the auto-cycle can pause while the hero is scrolled away.
+    private var scrollOffset: CGFloat = 0
 
-    private func setEditorialAlpha(_ alpha: CGFloat) {
-        logoImageView.alpha = alpha
-        titleLabel.alpha = alpha
-        metaLabel.alpha = alpha
-        overviewLabel.alpha = alpha
-        watchButton.alpha = alpha
-        dotsStack.alpha = alpha
+    /// The hero scrolls *with* the page — no parallax translation, no alpha
+    /// games on the editorial layer. Translating the hero against the scroll
+    /// let rows slip over its text at some offsets, and fading the button to
+    /// alpha 0 made it unfocusable (the focus engine skips invisible views),
+    /// stranding focus below. The only scroll effect left is a gentle dim of
+    /// the backdrop image as it recedes; geometry and focusability are fixed.
+    func applyScrollEffect(offset y: CGFloat) {
+        scrollOffset = y
+        imageView.alpha = y > 0 ? max(0.35, 1 - y / 900) : 1
     }
 
     // MARK: - Data
@@ -344,7 +330,7 @@ final class HeroBannerView: UIView {
             guard let self else { return }
             // Don't swap the hero out from under a user who's focused on it,
             // and don't churn images/network while scrolled away down the page.
-            guard !self.containsFocusedView, self.transform == .identity else { return }
+            guard !self.containsFocusedView, self.scrollOffset < 200 else { return }
             let next = (self.currentIndex + 1) % self.items.count
             self.showItem(at: next, animated: true)
         }
