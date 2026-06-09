@@ -83,4 +83,62 @@ enum AppTheme {
         case .bold:     return .bold
         }
     }
+
+    // MARK: - Elevation
+
+    /// Surface tints used to create depth on the otherwise-flat dark UI. A
+    /// premium dark interface reads as layered, not a single black plane.
+    enum Elevation {
+        /// Lifted card / row-hover backing.
+        static let low  = UIColor(white: 0.08, alpha: 1)
+        /// Sheet / focused-detail panel.
+        static let mid  = UIColor(white: 0.11, alpha: 1)
+        /// Top-most modal / popover.
+        static let high = UIColor(white: 0.15, alpha: 1)
+    }
+}
+
+// MARK: - Motion
+
+/// Centralized animation timings + the shared spring curve. Hardcoded durations
+/// scattered across the app made motion feel inconsistent; routing everything
+/// through these makes the whole app move with one intentional rhythm.
+enum Motion {
+    /// Quick feedback — focus scale, button taps. ~0.25s.
+    static let quick: TimeInterval = 0.25
+    /// Standard — content fades, overlay show/hide. ~0.4s.
+    static let standard: TimeInterval = 0.4
+    /// Cinematic — hero cross-dissolves, large reveals. ~0.8s.
+    static let cinematic: TimeInterval = 0.8
+
+    /// The app's signature focus spring (slight overshoot, settles fast).
+    static func focusSpring(_ animations: @escaping () -> Void,
+                            completion: ((Bool) -> Void)? = nil) {
+        UIView.animate(
+            withDuration: quick,
+            delay: 0,
+            usingSpringWithDamping: 0.7,
+            initialSpringVelocity: 0.4,
+            options: [.allowUserInteraction, .beginFromCurrentState],
+            animations: animations,
+            completion: completion
+        )
+    }
+}
+
+// MARK: - Layout
+
+/// Named layout constants. Replaces magic numbers (80, 48, 40, …) scattered
+/// across view controllers so spacing stays consistent and tunable in one place.
+enum Layout {
+    /// Edge padding for full-screen content on tvOS (overscan-safe).
+    static let screenPadding: CGFloat = 80
+    /// Standard gutter inside rows/sections.
+    static let gutter: CGFloat = 48
+    /// Vertical spacing between content rows.
+    static let sectionSpacing: CGFloat = 40
+    /// Inter-card spacing in a horizontal row.
+    static let cardSpacing: CGFloat = 24
+    /// Corner radius for cards and surfaces.
+    static let cornerRadius: CGFloat = 12
 }

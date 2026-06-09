@@ -21,9 +21,12 @@ final class PlayerViewController: AVPlayerViewController {
 
     // Overlay buttons
     private let skipIntroButton = UIButton(type: .custom)
-    private let nextEpisodeButton = UIButton(type: .custom)
     private var skipIntroShown = false
     private var nextEpisodeShown = false
+
+    /// Premium "Up Next" auto-play card (shown during credits in place of the
+    /// plain next-episode button). Created lazily when credits begin.
+    private var upNextCard: UpNextCardView?
 
     private var reportTimer: Timer?
     private var positionTimer: Timer?
@@ -66,7 +69,7 @@ final class PlayerViewController: AVPlayerViewController {
             }
         }
 
-        print("[Player] Chapters: intro=\(introStartSeconds ?? -1)-\(introEndSeconds ?? -1), credits=\(creditsStartSeconds ?? -1)")
+        Log.debug(.player, "Chapters: intro=\(introStartSeconds ?? -1)-\(introEndSeconds ?? -1), credits=\(creditsStartSeconds ?? -1)")
     }
 
     /// Set the next episode for auto-play
@@ -85,10 +88,27 @@ final class PlayerViewController: AVPlayerViewController {
         stopPlayback()
     }
 
+    /// Safety net: if the controller is torn down through an unexpected path
+    /// (without viewWillDisappear), make sure timers and the KVO observer don't
+    /// outlive us and fire into freed state.
+    deinit {
+        reportTimer?.invalidate()
+        positionTimer?.invalidate()
+        statusObserver?.invalidate()
+    }
+
     /// Consume the Menu press so it dismisses the player instead of bubbling
     /// up to RootViewController and changing tabs underneath us.
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         for press in presses where press.type == .menu {
+            // If the Up Next card is up, Menu dismisses the card (cancels
+            // auto-advance) and returns to the credits, not out of the player.
+            if upNextCard != nil {
+                nextEpisodeShown = false
+                hideUpNextCard()
+                setNeedsFocusUpdate()
+                return
+            }
             dismiss(animated: true)
             return
         }
@@ -98,22 +118,14 @@ final class PlayerViewController: AVPlayerViewController {
     // MARK: - Overlay Buttons
 
     private func setupOverlayButtons() {
-        // Skip Intro button
+        // Skip Intro button (Next Episode is handled by the Up Next card).
         configureOverlayButton(skipIntroButton, title: "Skip Intro", icon: "forward.fill")
         skipIntroButton.addTarget(self, action: #selector(skipIntroTapped), for: .primaryActionTriggered)
         view.addSubview(skipIntroButton)
 
-        // Next Episode button
-        configureOverlayButton(nextEpisodeButton, title: "Next Episode", icon: "forward.end.fill")
-        nextEpisodeButton.addTarget(self, action: #selector(nextEpisodeTapped), for: .primaryActionTriggered)
-        view.addSubview(nextEpisodeButton)
-
         NSLayoutConstraint.activate([
             skipIntroButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -80),
-            skipIntroButton.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -120),
-
-            nextEpisodeButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -80),
-            nextEpisodeButton.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -120)
+            skipIntroButton.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -120)
         ])
     }
 
@@ -142,22 +154,30 @@ final class PlayerViewController: AVPlayerViewController {
     // MARK: - Setup
 
     private func setupPlayer() {
-        print("[Player] Loading: \(streamURL.absoluteString)")
+        // Redacted: the stream URL carries the Jellyfin api_key (and, for IPTV,
+        // in-path credentials) — never log it raw.
+        Log.info(.player, "Loading: \(Log.url(streamURL))")
 
         let asset = AVURLAsset(url: streamURL)
         let playerItem = AVPlayerItem(asset: asset)
         playerItem.preferredForwardBufferDuration = 5
 
         statusObserver = playerItem.observe(\.status, options: [.new]) { [weak self] item, _ in
-            switch item.status {
-            case .readyToPlay:
-                print("[Player] Ready to play")
-                self?.beginPlayback()
-            case .failed:
-                print("[Player] Failed: \(item.error?.localizedDescription ?? "unknown")")
-                self?.showError(item.error?.localizedDescription ?? "Failed to load media")
-            default:
-                break
+            // KVO fires on an arbitrary queue; beginPlayback/showError touch
+            // UIKit, so hop to main explicitly.
+            let status = item.status
+            let errorText = item.error?.localizedDescription
+            Task { @MainActor [weak self] in
+                switch status {
+                case .readyToPlay:
+                    Log.info(.player, "Ready to play")
+                    self?.beginPlayback()
+                case .failed:
+                    Log.error(.player, "Failed: \(errorText ?? "unknown")")
+                    self?.showError(errorText ?? "Failed to load media")
+                default:
+                    break
+                }
             }
         }
 
@@ -214,7 +234,7 @@ final class PlayerViewController: AVPlayerViewController {
         if let itemId {
             let ticks = currentPositionTicks()
             let sid = playSessionId
-            print("[Player] Stop \(itemId) at \(ticks / 10_000_000)s session=\(sid)")
+            Log.debug(.player, "Stop \(itemId) at \(ticks / 10_000_000)s")
             Task {
                 await JellyfinAPI.shared.reportPlaybackStopped(
                     itemId: itemId, positionTicks: ticks, playSessionId: sid
@@ -278,13 +298,62 @@ final class PlayerViewController: AVPlayerViewController {
             }
 
             if inCredits && !nextEpisodeShown {
-                showButton(nextEpisodeButton)
+                showUpNextCard()
                 nextEpisodeShown = true
             } else if !inCredits && nextEpisodeShown {
-                hideButton(nextEpisodeButton)
+                hideUpNextCard()
                 nextEpisodeShown = false
             }
         }
+    }
+
+    // MARK: - Up Next Card
+
+    private func showUpNextCard() {
+        guard upNextCard == nil, let next = nextEpisode else { return }
+        let card = UpNextCardView(episode: next)
+        card.onPlay = { [weak self] in self?.playNext() }
+        card.onDismiss = { [weak self] in self?.hideUpNextCard() }
+        view.addSubview(card)
+        NSLayoutConstraint.activate([
+            card.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -80),
+            card.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -100)
+        ])
+        upNextCard = card
+
+        // Slide + fade in, then start the auto-advance countdown.
+        card.alpha = 0
+        card.transform = CGAffineTransform(translationX: 0, y: 30)
+        UIView.animate(withDuration: Motion.standard) {
+            card.alpha = 1
+            card.transform = .identity
+        }
+        card.startCountdown(seconds: 12)
+        setNeedsFocusUpdate()
+        updateFocusIfNeeded()
+    }
+
+    private func hideUpNextCard() {
+        guard let card = upNextCard else { return }
+        card.stopCountdown()
+        upNextCard = nil
+        UIView.animate(withDuration: Motion.quick, animations: {
+            card.alpha = 0
+            card.transform = CGAffineTransform(translationX: 0, y: 30)
+        }, completion: { _ in card.removeFromSuperview() })
+    }
+
+    private func playNext() {
+        guard let next = nextEpisode else { return }
+        stopPlayback()
+        dismiss(animated: true) { [weak self] in
+            self?.onPlayNextEpisode?(next)
+        }
+    }
+
+    override var preferredFocusEnvironments: [UIFocusEnvironment] {
+        if let card = upNextCard { return [card] }
+        return super.preferredFocusEnvironments
     }
 
     // MARK: - Button Actions
@@ -296,19 +365,11 @@ final class PlayerViewController: AVPlayerViewController {
         skipIntroShown = false
     }
 
-    @objc private func nextEpisodeTapped() {
-        guard let next = nextEpisode else { return }
-        stopPlayback()
-        dismiss(animated: true) { [weak self] in
-            self?.onPlayNextEpisode?(next)
-        }
-    }
-
     // MARK: - Button Animation
 
     private func showButton(_ button: UIButton) {
         button.isHidden = false
-        UIView.animate(withDuration: 0.4) {
+        UIView.animate(withDuration: Motion.standard) {
             button.alpha = 1
         }
     }

@@ -38,7 +38,7 @@ final class PosterCacheManager {
     private func buildIndex() {
         let fm = FileManager.default
         guard fm.fileExists(atPath: cacheBasePath) else {
-            print("[PosterCache] Cache not found at \(cacheBasePath)")
+            Log.debug(.image, "Poster cache not found")
             return
         }
 
@@ -61,7 +61,7 @@ final class PosterCacheManager {
             }
         }
 
-        print("[PosterCache] Indexed \(coverFiles.count) titles with custom posters")
+        Log.debug(.image, "Indexed \(coverFiles.count) titles with custom posters")
     }
 
     private func indexCovers(at folderPath: String, name: String) {

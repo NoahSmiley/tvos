@@ -41,6 +41,8 @@ final class LiveTVViewController: UIViewController {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    deinit { epgLoadTask?.cancel() }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
@@ -236,7 +238,7 @@ final class LiveTVViewController: UIViewController {
                 // Step 4: Load EPG for all channels
                 loadEPGForAllChannels()
             } catch {
-                print("[LiveTV] loadAllData: \(error)")
+                Log.error(.liveTV, "loadAllData: \(error)")
                 removeSkeleton()
                 showInlineError(error)
             }
@@ -268,54 +270,6 @@ final class LiveTVViewController: UIViewController {
         sectionViews.append(wrapper)
     }
 
-    private func buildSections(categories: [XtreamCategory], streams: [XtreamStream]) {
-        // Map category IDs to our section names
-        var catToSection: [String: String] = [:]
-        for section in Self.sectionOrder {
-            for cat in categories {
-                let catName = cat.categoryName.uppercased()
-                if section.keywords.contains(where: { catName.contains($0) }) &&
-                   (catName.hasPrefix("US") || catName.contains("4K")) {
-                    catToSection[cat.categoryId] = section.name
-                }
-            }
-        }
-
-        // Group streams into sections
-        var sectionStreams: [String: [XtreamStream]] = [:]
-        let junkPatterns = ["#####", "NO SIGNAL", "NO EVENT", "EVENT ONLY", "OFF AIR",
-                           "[OFFLINE]", "NOT AVAILABLE", "COMING SOON"]
-
-        for stream in streams {
-            let upper = stream.name.uppercased()
-
-            // Filter junk
-            if junkPatterns.contains(where: { upper.contains($0) }) { continue }
-
-            // Only US/4K channels
-            if upper.contains("|") {
-                let prefix = upper.components(separatedBy: "|").first?.trimmingCharacters(in: .whitespaces) ?? ""
-                if prefix != "US" && prefix != "4K" && !prefix.isEmpty { continue }
-            }
-
-            // Find section
-            if let catId = stream.categoryId, let section = catToSection[catId] {
-                sectionStreams[section, default: []].append(stream)
-            }
-        }
-
-        // Build ordered sections
-        categorySections = []
-        for section in Self.sectionOrder {
-            if let streams = sectionStreams[section.name], !streams.isEmpty {
-                // Deduplicate within section
-                let grouped = groupStreams(streams)
-                let deduped = grouped.map { $0.primaryStream }
-                categorySections.append((name: section.name, streams: deduped))
-            }
-        }
-    }
-
     private func groupStreams(_ streams: [XtreamStream]) -> [ChannelGroup] {
         var groupDict: [String: [XtreamStream]] = [:]
         var groupOrder: [String] = []
@@ -342,6 +296,12 @@ final class LiveTVViewController: UIViewController {
     // MARK: - UI Building
 
     private func rebuildUI() {
+        // If the rebuild fires while a channel card is focused (EPG arrives,
+        // sections re-sort), tearing down the views drops focus to an
+        // unpredictable element. Detect that case so we can re-resolve focus
+        // deterministically after rebuilding.
+        let hadFocusInContent = isViewLoaded && sectionViews.contains { $0.containsFocusedView }
+
         // Remove old sections
         for v in sectionViews { v.removeFromSuperview() }
         sectionViews.removeAll()
@@ -365,6 +325,14 @@ final class LiveTVViewController: UIViewController {
             let sectionView = buildSection(title: section.name, streams: filtered)
             contentStack.addArrangedSubview(sectionView)
             sectionViews.append(sectionView)
+        }
+
+        // We removed the previously-focused card; ask the focus engine to
+        // re-resolve to the first focusable item in the new hierarchy rather
+        // than leaving focus stranded on the sidebar.
+        if hadFocusInContent {
+            setNeedsFocusUpdate()
+            updateFocusIfNeeded()
         }
     }
 
@@ -512,7 +480,7 @@ final class LiveTVViewController: UIViewController {
                 self.epgCache = epg
                 let count = self.view.updateLiveTVCards(epg: epg)
                 if count > 0 {
-                    print("[LiveTV] Updated EPG on \(count) cards, cache has \(epg.count) entries")
+                    Log.debug(.liveTV, "Updated EPG on \(count) cards, cache has \(epg.count) entries")
                 }
             }
         }

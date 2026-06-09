@@ -15,6 +15,8 @@ final class SearchViewController: UIViewController {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    deinit { searchTask?.cancel() }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = AppTheme.background
@@ -88,10 +90,11 @@ extension SearchViewController: UISearchResultsUpdating {
                 if !Task.isCancelled {
                     resultsController.results = response.items
                     resultsController.collectionView.reloadData()
+                    resultsController.focusResults()
                 }
             } catch {
                 guard !Task.isCancelled else { return }
-                print("[Search] \(error)")
+                Log.error(.jellyfin, "Search failed: \(error)")
                 resultsController.results = []
                 resultsController.collectionView.reloadData()
             }

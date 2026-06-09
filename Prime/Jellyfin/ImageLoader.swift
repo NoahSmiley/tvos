@@ -16,35 +16,43 @@ final class ImageLoader {
     func loadImage(from url: URL?) async -> UIImage? {
         guard let url else { return nil }
         let key = url.absoluteString as NSString
+        let mapKey = url.absoluteString
 
         if let cached = cache.object(forKey: key) {
             return cached
         }
 
-        // Coalesce duplicate requests
-        if let existing = queue.sync(execute: { activeTasks[url.absoluteString] }) {
-            return await existing.value
-        }
-
-        let task = Task<UIImage?, Never> {
-            do {
-                let (data, _) = try await URLSession.shared.data(from: url)
-                guard let image = UIImage(data: data) else { return nil }
-                cache.setObject(image, forKey: key, cost: data.count)
-                return image
-            } catch {
-                return nil
+        // Atomically coalesce duplicate in-flight requests: the check for an
+        // existing task AND the insert of a new one happen inside a single
+        // barrier block so two callers can never both create a task for the
+        // same URL (the previous sync-read-then-barrier-write left a race
+        // window between the two).
+        let task: Task<UIImage?, Never> = queue.sync(flags: .barrier) {
+            if let existing = activeTasks[mapKey] { return existing }
+            let newTask = Task<UIImage?, Never> { [weak self] in
+                do {
+                    let (data, _) = try await URLSession.shared.data(from: url)
+                    guard let image = UIImage(data: data) else { return nil }
+                    // Cost reflects the *decoded* footprint (≈ w·h·4), not the
+                    // compressed download size, so NSCache's totalCostLimit
+                    // tracks real memory pressure and evicts on time.
+                    let cost = Int(image.size.width * image.size.height *
+                                   image.scale * image.scale * 4)
+                    self?.cache.setObject(image, forKey: key, cost: cost)
+                    return image
+                } catch {
+                    Log.error(.image, "Failed to load \(Log.url(url)): \(error)")
+                    return nil
+                }
             }
-        }
-
-        queue.sync(flags: .barrier) {
-            activeTasks[url.absoluteString] = task
+            activeTasks[mapKey] = newTask
+            return newTask
         }
 
         let result = await task.value
 
         queue.sync(flags: .barrier) {
-            activeTasks.removeValue(forKey: url.absoluteString)
+            activeTasks.removeValue(forKey: mapKey)
         }
 
         return result

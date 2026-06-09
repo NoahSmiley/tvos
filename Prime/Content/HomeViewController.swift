@@ -5,7 +5,13 @@ final class HomeViewController: UIViewController {
     private let scrollView = UIScrollView()
     private let contentStack = UIStackView()
 
-    // private let heroBanner = HeroBannerView() // Shelved for now
+    /// Cinematic auto-cycling hero at the top of Home — the first thing the
+    /// user sees. Populated from Continue Watching / Latest content as it loads.
+    private let heroBanner = HeroBannerView()
+    /// De-dupes items fed into the hero and caps how many it cycles through.
+    private var heroItems: [JellyfinItem] = []
+    private var heroSeenIds = Set<String>()
+
     private var continueWatchingRow: MediaRowView?
     private var latestMoviesRow: MediaRowView?
     private var latestShowsRow: MediaRowView?
@@ -13,6 +19,14 @@ final class HomeViewController: UIViewController {
     private var liveTVWrapper: UIView?
 
     private var skeletonRows: [UIView] = []
+
+    /// Token for the .playbackStateChanged subscription so we can remove it on
+    /// dealloc (Home VC is cached by RootViewController and persists, so a
+    /// leaked observer would keep firing reload work for the lifetime of the app).
+    private var playbackObserver: NSObjectProtocol?
+
+    /// In-flight async work, cancelled on dealloc.
+    private var tasks: [Task<Void, Never>] = []
 
     // MARK: - Lifecycle
 
@@ -24,25 +38,39 @@ final class HomeViewController: UIViewController {
         setupRows()
         loadContent()
 
-        NotificationCenter.default.addObserver(
+        playbackObserver = NotificationCenter.default.addObserver(
             forName: .playbackStateChanged,
             object: nil,
             queue: .main
         ) { [weak self] _ in self?.reloadResumeRow() }
     }
 
+    deinit {
+        tasks.forEach { $0.cancel() }
+        if let playbackObserver {
+            NotificationCenter.default.removeObserver(playbackObserver)
+        }
+    }
+
+    private func track(_ task: Task<Void, Never>) {
+        tasks.removeAll { $0.isCancelled }
+        tasks.append(task)
+    }
+
     /// Refreshes the Continue Watching row only — used after returning from playback.
     private func reloadResumeRow() {
-        Task {
+        track(Task { [weak self] in
+            guard let self else { return }
             do {
                 let resume = try await JellyfinAPI.shared.getResumeItems()
-                continueWatchingRow?.setItems(resume)
-                continueWatchingRow?.isHidden = resume.isEmpty
-                continueWatchingRow?.superview?.isHidden = resume.isEmpty
+                guard !Task.isCancelled else { return }
+                self.continueWatchingRow?.setItems(resume)
+                self.continueWatchingRow?.isHidden = resume.isEmpty
+                self.continueWatchingRow?.superview?.isHidden = resume.isEmpty
             } catch {
-                print("[Home] reloadResumeRow: \(error)")
+                Log.error(.home, "reloadResumeRow: \(error)")
             }
-        }
+        })
     }
 
     private func setupScrollView() {
@@ -94,6 +122,12 @@ final class HomeViewController: UIViewController {
     }
 
     private func setupRows() {
+        // Hero banner first — full-bleed, above all rows. Hidden until populated.
+        heroBanner.delegate = self
+        heroBanner.isHidden = true
+        heroBanner.translatesAutoresizingMaskIntoConstraints = false
+        contentStack.addArrangedSubview(heroBanner)
+
         continueWatchingRow = MediaRowView(title: "Continue Watching", style: .thumbnail)
         continueWatchingRow?.delegate = self
         continueWatchingRow?.isHidden = true
@@ -135,14 +169,15 @@ final class HomeViewController: UIViewController {
     }
 
     private func loadContent() {
-        Task {
+        track(Task { [weak self] in
+            guard let self else { return }
             if !JellyfinAPI.shared.isAuthenticated {
                 await JellyfinAPI.shared.autoLogin()
             }
 
             guard JellyfinAPI.shared.isAuthenticated else {
-                removeSkeletons()
-                showMessage("Could not connect to Jellyfin.", color: .gray)
+                self.removeSkeletons()
+                self.showConnectionError()
                 return
             }
 
@@ -151,32 +186,34 @@ final class HomeViewController: UIViewController {
                 async let libraries = JellyfinAPI.shared.getLibraries()
 
                 let resume = try await resumeItems
-                removeSkeletons()
-                continueWatchingRow?.setItems(resume)
-                continueWatchingRow?.isHidden = resume.isEmpty
-                continueWatchingRow?.superview?.isHidden = resume.isEmpty
+                guard !Task.isCancelled else { return }
+                self.removeSkeletons()
+                self.setRow(self.continueWatchingRow, items: resume)
+                self.populateHero(from: resume)
 
                 let libs = try await libraries
+                guard !Task.isCancelled else { return }
 
                 let movieLib = libs.first { $0.collectionType == "movies" }
                 let tvLib = libs.first { $0.collectionType == "tvshows" }
 
                 if let movieLib {
                     let movies = try await JellyfinAPI.shared.getLatestItems(parentId: movieLib.id)
-                    latestMoviesRow?.setItems(movies)
-                    latestMoviesRow?.isHidden = movies.isEmpty
-                    latestMoviesRow?.superview?.isHidden = movies.isEmpty
+                    guard !Task.isCancelled else { return }
+                    self.setRow(self.latestMoviesRow, items: movies)
+                    self.populateHero(from: movies)
                 }
 
                 if let tvLib {
                     let shows = try await JellyfinAPI.shared.getLatestItems(parentId: tvLib.id)
-                    latestShowsRow?.setItems(shows)
-                    latestShowsRow?.isHidden = shows.isEmpty
-                    latestShowsRow?.superview?.isHidden = shows.isEmpty
+                    guard !Task.isCancelled else { return }
+                    self.setRow(self.latestShowsRow, items: shows)
+                    self.populateHero(from: shows)
                 }
 
                 // Load collections (BoxSets)
-                Task {
+                self.track(Task { [weak self] in
+                    guard let self else { return }
                     do {
                         // Try fetching BoxSet items directly
                         var response = try await JellyfinAPI.shared.getItems(
@@ -195,37 +232,103 @@ final class HomeViewController: UIViewController {
                                 limit: 20
                             )
                         }
-
-                        let collections = response.items
-                        self.collectionsRow?.setItems(collections)
-                        self.collectionsRow?.isHidden = collections.isEmpty
-                        self.collectionsRow?.superview?.isHidden = collections.isEmpty
+                        guard !Task.isCancelled else { return }
+                        self.setRow(self.collectionsRow, items: response.items)
                     } catch {
-                        print("[Home] Collections error: \(error)")
+                        Log.error(.home, "Collections error: \(error)")
                     }
-                }
+                })
 
                 // Load recently watched Live TV
-                Task {
-                    await self.buildLiveTVSection()
-                }
+                self.track(Task { [weak self] in await self?.buildLiveTVSection() })
 
             } catch {
-                removeSkeletons()
-                showMessage(error.localizedDescription, color: AppTheme.error)
+                self.removeSkeletons()
+                self.showConnectionError(error)
+            }
+        })
+    }
+
+    /// Sets a row's items and hides it (and its padded wrapper) when empty.
+    /// Newly-revealed rows rise-and-fade in for a staggered, considered entrance.
+    private func setRow(_ row: MediaRowView?, items: [JellyfinItem]) {
+        guard let row else { return }
+        let wasHidden = row.superview?.isHidden ?? true
+        row.setItems(items)
+        row.isHidden = items.isEmpty
+        row.superview?.isHidden = items.isEmpty
+
+        if wasHidden && !items.isEmpty, let wrapper = row.superview {
+            wrapper.alpha = 0
+            wrapper.transform = CGAffineTransform(translationX: 0, y: 28)
+            // Small per-row delay creates the cascade as rows arrive.
+            let delay = Double(revealedRowCount) * 0.06
+            revealedRowCount += 1
+            UIView.animate(withDuration: Motion.standard, delay: delay,
+                           options: [.curveEaseOut, .allowUserInteraction]) {
+                wrapper.alpha = 1
+                wrapper.transform = .identity
             }
         }
     }
 
+    private var revealedRowCount = 0
 
-    private func showMessage(_ text: String, color: UIColor) {
-        let label = UILabel()
-        label.text = text
-        label.font = AppTheme.font(28, weight: .medium)
-        label.textColor = color
-        label.textAlignment = .center
-        label.numberOfLines = 0
-        contentStack.addArrangedSubview(label)
+    // MARK: - Hero
+
+    /// Feeds fresh items into the hero, preferring those with backdrop art and
+    /// avoiding duplicates. Caps at 6 so the auto-cycle stays snappy.
+    private func populateHero(from items: [JellyfinItem]) {
+        let additions = items.filter { heroSeenIds.insert($0.id).inserted }
+        guard !additions.isEmpty else { return }
+        heroItems.append(contentsOf: additions)
+        heroItems = Array(heroItems.prefix(6))
+        heroBanner.isHidden = false
+        heroBanner.setItems(heroItems)
+    }
+
+    // MARK: - Error State
+
+    /// Replaces the bare gray label with a designed, actionable error state:
+    /// icon + message + a focusable Retry button. No more dead-end screens.
+    private func showConnectionError(_ error: Error? = nil) {
+        // Avoid stacking multiple error cards on repeated failures.
+        contentStack.arrangedSubviews
+            .filter { $0.tag == Self.errorCardTag }
+            .forEach { $0.removeFromSuperview() }
+
+        let card = EmptyStateView(
+            icon: "wifi.exclamationmark",
+            title: "Can't reach your server",
+            message: error?.localizedDescription ?? "Check that Jellyfin is online and reachable, then try again.",
+            actionTitle: "Retry"
+        ) { [weak self] in
+            self?.retryLoad()
+        }
+        card.tag = Self.errorCardTag
+        card.translatesAutoresizingMaskIntoConstraints = false
+        contentStack.addArrangedSubview(card)
+        card.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
+        setNeedsFocusUpdate()
+        updateFocusIfNeeded()
+    }
+
+    private static let errorCardTag = 8801
+
+    private func retryLoad() {
+        contentStack.arrangedSubviews
+            .filter { $0.tag == Self.errorCardTag }
+            .forEach { $0.removeFromSuperview() }
+        setupSkeletons()
+        loadContent()
+    }
+}
+
+// MARK: - Hero Delegate
+
+extension HomeViewController: HeroBannerDelegate {
+    func heroBannerDidSelectItem(_ item: JellyfinItem) {
+        mediaRowDidSelectItem(item)
     }
 }
 
@@ -323,7 +426,7 @@ extension HomeViewController {
                 self?.liveTVWrapper?.updateLiveTVCards(epg: epg)
             }
         } catch {
-            print("[Home] Live TV error: \(error)")
+            Log.error(.home, "Live TV error: \(error)")
         }
     }
 

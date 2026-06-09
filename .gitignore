@@ -9,3 +9,6 @@ build-device/
 # and fill in real values. Never commit Secrets.plist.
 Prime/Resources/Secrets.plist
 
+
+# Local Claude Code worktrees/config
+.claude/

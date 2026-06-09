@@ -52,6 +52,26 @@ struct JellyfinItem: Codable, Hashable {
         return Int(ticks / 600_000_000)
     }
 
+    /// Short resolution badge ("4K" / "HD") derived from the primary video
+    /// stream's display title, for the premium card overlay. nil when unknown.
+    var qualityBadge: String? {
+        guard let video = mediaStreams?.first(where: { $0.type == "Video" }),
+              let title = video.displayTitle?.uppercased() else { return nil }
+        if title.contains("4K") || title.contains("2160") || title.contains("UHD") { return "4K" }
+        if title.contains("1080") || title.contains("720") || title.contains("HD") { return "HD" }
+        return nil
+    }
+
+    /// Minutes remaining for a partially-watched item, for "23 min left"
+    /// labels on Continue Watching cards. nil if not started or no runtime.
+    var minutesRemaining: Int? {
+        guard let total = runTimeTicks, total > 0,
+              let played = userData?.playbackPositionTicks, played > 0 else { return nil }
+        let remaining = total - played
+        guard remaining > 0 else { return nil }
+        return max(1, Int(remaining / 600_000_000))
+    }
+
     var primaryImageURL: URL? {
         guard let tags = imageTags, tags["Primary"] != nil else { return nil }
         return JellyfinAPI.shared.imageURL(itemId: id, imageType: "Primary")

@@ -48,4 +48,17 @@ final class SearchResultsController: UIViewController, UICollectionViewDataSourc
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
         onSelect?(results[indexPath.item])
     }
+
+    /// Direct focus into the results grid (first cell) when results appear, so
+    /// the user can immediately arrow through them rather than landing nowhere.
+    override var preferredFocusEnvironments: [UIFocusEnvironment] {
+        results.isEmpty ? super.preferredFocusEnvironments : [collectionView]
+    }
+
+    /// Call after results update so the focus engine re-resolves to the grid.
+    func focusResults() {
+        guard !results.isEmpty else { return }
+        setNeedsFocusUpdate()
+        updateFocusIfNeeded()
+    }
 }

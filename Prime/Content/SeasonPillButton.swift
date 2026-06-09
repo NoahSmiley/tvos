@@ -8,9 +8,11 @@ final class SeasonPillButton: UIButton {
         self.season = season
         super.init(frame: .zero)
 
-        setTitle(season.name, for: .normal)
-        titleLabel?.font = AppTheme.font(22, weight: .medium)
-        contentEdgeInsets = UIEdgeInsets(top: 10, left: 24, bottom: 10, right: 24)
+        // Modern configuration — contentEdgeInsets was deprecated in tvOS 15.
+        var config = UIButton.Configuration.plain()
+        config.title = season.name
+        config.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 24, bottom: 10, trailing: 24)
+        configuration = config
         layer.cornerRadius = 22
 
         setSelectedState(false)
@@ -19,17 +21,20 @@ final class SeasonPillButton: UIButton {
     required init?(coder: NSCoder) { fatalError() }
 
     func setSelectedState(_ selected: Bool) {
+        let weight: AppTheme.FontWeight = selected ? .bold : .medium
+        let fg: UIColor = selected ? .black : UIColor(white: 0.75, alpha: 1)
+        configuration?.attributedTitle = AttributedString(
+            season?.name ?? "",
+            attributes: AttributeContainer([
+                .font: AppTheme.font(22, weight: weight),
+                .foregroundColor: fg
+            ])
+        )
         if selected {
             backgroundColor = .white
-            setTitleColor(.black, for: .normal)
-            setTitleColor(.black, for: .focused)
-            titleLabel?.font = AppTheme.font(22, weight: .bold)
             layer.borderWidth = 0
         } else {
             backgroundColor = UIColor.white.withAlphaComponent(0.15)
-            setTitleColor(UIColor(white: 0.75, alpha: 1), for: .normal)
-            setTitleColor(.white, for: .focused)
-            titleLabel?.font = AppTheme.font(22, weight: .medium)
             layer.borderWidth = 1
             layer.borderColor = UIColor.white.withAlphaComponent(0.25).cgColor
         }

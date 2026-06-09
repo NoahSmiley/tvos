@@ -32,7 +32,15 @@ final class DetailViewController: UIViewController {
     private var castCollectionView: UICollectionView?
     private var castMembers: [(name: String, role: String?, id: String)] = []
 
-    private let horizontalPad: CGFloat = 80
+    private let horizontalPad: CGFloat = Layout.screenPadding
+
+    /// All in-flight async work, cancelled on dealloc so a dismissed detail
+    /// page doesn't keep running network calls (and holding self) after the
+    /// user has navigated away.
+    private var tasks: [Task<Void, Never>] = []
+
+    /// Token for the .playbackStateChanged subscription so we can remove it.
+    private var playbackObserver: NSObjectProtocol?
 
     init(item: JellyfinItem) {
         self.item = item
@@ -40,6 +48,20 @@ final class DetailViewController: UIViewController {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    deinit {
+        tasks.forEach { $0.cancel() }
+        if let playbackObserver {
+            NotificationCenter.default.removeObserver(playbackObserver)
+        }
+    }
+
+    /// Tracks a task for cancellation on dealloc. Drops finished tasks so the
+    /// array doesn't grow unbounded across season switches.
+    private func track(_ task: Task<Void, Never>) {
+        tasks.removeAll { $0.isCancelled }
+        tasks.append(task)
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -53,7 +75,7 @@ final class DetailViewController: UIViewController {
         buildContent()
         loadData()
 
-        NotificationCenter.default.addObserver(
+        playbackObserver = NotificationCenter.default.addObserver(
             forName: .playbackStateChanged,
             object: nil,
             queue: .main
@@ -64,26 +86,30 @@ final class DetailViewController: UIViewController {
     /// series) so resume positions and the Play/Resume label stay accurate
     /// after the user returns from playback.
     private func refreshAfterPlayback() {
-        Task {
+        track(Task { [weak self] in
+            guard let self else { return }
             do {
-                let fresh = try await JellyfinAPI.shared.getItem(id: item.id)
-                item = fresh
+                let fresh = try await JellyfinAPI.shared.getItem(id: self.item.id)
+                if Task.isCancelled { return }
+                self.item = fresh
 
-                if item.type == "Series" {
-                    await refreshNextUpEpisode()
-                    if let seasonId = selectedSeasonId {
-                        episodes = try await JellyfinAPI.shared.getEpisodes(
-                            seriesId: item.id, seasonId: seasonId
+                if self.item.type == "Series" {
+                    await self.refreshNextUpEpisode()
+                    if let seasonId = self.selectedSeasonId {
+                        let eps = try await JellyfinAPI.shared.getEpisodes(
+                            seriesId: self.item.id, seasonId: seasonId
                         )
-                        rebuildEpisodeRows()
+                        if Task.isCancelled { return }
+                        self.episodes = eps
+                        self.rebuildEpisodeRows()
                     }
                 } else {
-                    updatePlayButtonTitle()
+                    self.updatePlayButtonTitle()
                 }
             } catch {
-                print("[Detail] refreshAfterPlayback: \(error)")
+                Log.error(.detail, "refreshAfterPlayback: \(error)")
             }
-        }
+        })
     }
 
     /// Cache the series' next-up episode so we can label the Play button
@@ -91,15 +117,16 @@ final class DetailViewController: UIViewController {
     private func refreshNextUpEpisode() async {
         do {
             let next = try await JellyfinAPI.shared.getNextUp(seriesId: item.id)
+            if Task.isCancelled { return }
             nextUpEpisode = next
             if let next {
-                print("[Detail] NextUp(\(item.id)) → \(Self.episodeShortLabel(next)) id=\(next.id) ticks=\((next.userData?.playbackPositionTicks ?? 0) / 10_000_000)s")
+                Log.debug(.detail, "NextUp → \(Self.episodeShortLabel(next)) ticks=\((next.userData?.playbackPositionTicks ?? 0) / 10_000_000)s")
             } else {
-                print("[Detail] NextUp(\(item.id)) → nil")
+                Log.debug(.detail, "NextUp → nil")
             }
             updatePlayButtonTitle()
         } catch {
-            print("[Detail] refreshNextUpEpisode: \(error)")
+            Log.error(.detail, "refreshNextUpEpisode: \(error)")
         }
     }
 
@@ -129,6 +156,21 @@ final class DetailViewController: UIViewController {
         let b = backdropImageView.bounds
         bottomGradient.frame = b
         leftGradient.frame = CGRect(x: 0, y: 0, width: b.width * 0.45, height: b.height)
+    }
+
+    /// Subtle, infinite Ken-Burns drift on the hero backdrop. Slow scale + pan
+    /// reads as "alive" the way premium streaming detail pages do, without
+    /// distracting from the content.
+    private func startBackdropKenBurns() {
+        backdropImageView.transform = .identity
+        UIView.animate(
+            withDuration: 20,
+            delay: 0,
+            options: [.autoreverse, .repeat, .curveEaseInOut, .allowUserInteraction]
+        ) {
+            self.backdropImageView.transform = CGAffineTransform(scaleX: 1.08, y: 1.08)
+                .translatedBy(x: -12, y: -8)
+        }
     }
 
     // MARK: - Backdrop (fixed)
@@ -161,9 +203,12 @@ final class DetailViewController: UIViewController {
         let backdropId = item.seriesId ?? item.id
         let url = JellyfinAPI.shared.imageURL(itemId: backdropId, imageType: "Backdrop", maxWidth: 1920)
             ?? JellyfinAPI.shared.imageURL(itemId: item.id, imageType: "Backdrop", maxWidth: 1920)
-        Task {
-            backdropImageView.image = await ImageLoader.shared.loadImage(from: url)
-        }
+        track(Task { [weak self] in
+            let image = await ImageLoader.shared.loadImage(from: url)
+            guard let self, !Task.isCancelled else { return }
+            self.backdropImageView.image = image
+            self.startBackdropKenBurns()
+        })
     }
 
     // MARK: - Scroll View
@@ -319,19 +364,18 @@ final class DetailViewController: UIViewController {
         // Load logo
         let logoId = item.seriesId ?? item.id
         let logoURL = JellyfinAPI.shared.imageURL(itemId: logoId, imageType: "Logo", maxWidth: 800)
-        Task {
+        track(Task { [weak self] in
             let logo = await ImageLoader.shared.loadImage(from: logoURL)
-            if let logo {
-                logoImageView.image = logo
-                logoImageView.isHidden = false
-                titleLabel.isHidden = true
+            guard let self, !Task.isCancelled, let logo else { return }
+            self.logoImageView.image = logo
+            self.logoImageView.isHidden = false
+            self.titleLabel.isHidden = true
 
-                // Set width based on actual aspect ratio so view fits tightly (no centering gap)
-                let aspect = logo.size.width / logo.size.height
-                let targetWidth = min(120 * aspect, 450)
-                logoImageView.widthAnchor.constraint(equalToConstant: targetWidth).isActive = true
-            }
-        }
+            // Set width based on actual aspect ratio so view fits tightly (no centering gap)
+            let aspect = logo.size.width / logo.size.height
+            let targetWidth = min(120 * aspect, 450)
+            self.logoImageView.widthAnchor.constraint(equalToConstant: targetWidth).isActive = true
+        })
     }
 
     private func addMeta(to stack: UIStackView, text: String) {
@@ -397,25 +441,29 @@ final class DetailViewController: UIViewController {
 
             // Resolve the Play button label (e.g. "Resume S2:E5") in parallel
             // with the seasons fetch.
-            Task { await refreshNextUpEpisode() }
+            track(Task { [weak self] in await self?.refreshNextUpEpisode() })
 
-            Task {
+            track(Task { [weak self] in
+                guard let self else { return }
                 do {
-                    seasons = try await JellyfinAPI.shared.getSeasons(seriesId: item.id)
-                    removeEpisodeSkeletons()
-                    if !seasons.isEmpty {
-                        setupSeasonPicker()
-                        setupEpisodesSection()
-                        selectSeason(seasons[0])
+                    let fetched = try await JellyfinAPI.shared.getSeasons(seriesId: self.item.id)
+                    guard !Task.isCancelled else { return }
+                    self.seasons = fetched
+                    self.removeEpisodeSkeletons()
+                    if !self.seasons.isEmpty {
+                        self.setupSeasonPicker()
+                        self.setupEpisodesSection()
+                        self.selectSeason(self.seasons[0])
                     }
                     // Add cast after seasons/episodes for Series
-                    if !castMembers.isEmpty {
-                        setupCastSection()
+                    if !self.castMembers.isEmpty {
+                        self.setupCastSection()
                     }
                 } catch {
-                    removeEpisodeSkeletons()
+                    Log.error(.detail, "loadData seasons: \(error)")
+                    self.removeEpisodeSkeletons()
                 }
-            }
+            })
         }
     }
 
@@ -526,16 +574,19 @@ final class DetailViewController: UIViewController {
             pill.setSelectedState(pill.season?.id == season.id)
         }
 
-        Task {
+        track(Task { [weak self] in
+            guard let self else { return }
             do {
-                episodes = try await JellyfinAPI.shared.getEpisodes(seriesId: item.id, seasonId: season.id)
-                rebuildEpisodeRows()
+                let eps = try await JellyfinAPI.shared.getEpisodes(seriesId: self.item.id, seasonId: season.id)
+                guard !Task.isCancelled else { return }
+                self.episodes = eps
+                self.rebuildEpisodeRows()
             } catch {
-                print("[Detail] Season \(season.id) episodes: \(error)")
-                episodes = []
-                rebuildEpisodeRows()
+                Log.error(.detail, "Season episodes: \(error)")
+                self.episodes = []
+                self.rebuildEpisodeRows()
             }
-        }
+        })
     }
 
     // MARK: - Episodes Section
@@ -597,7 +648,7 @@ final class DetailViewController: UIViewController {
         guard let url = JellyfinAPI.shared.playbackURL(itemId: episode.id) else { return }
         let startTicks = episode.userData?.playbackPositionTicks ?? 0
         let displayTitle = "S\(episode.parentIndexNumber ?? 0)E\(episode.indexNumber ?? 0) - \(episode.name)"
-        print("[Detail] Play \(displayTitle) (id=\(episode.id)) startTicks=\(startTicks / 10_000_000)s")
+        Log.debug(.detail, "Play \(displayTitle) startTicks=\(startTicks / 10_000_000)s")
         let playerVC = PlayerViewController(streamURL: url, itemId: episode.id, title: displayTitle, startPositionTicks: startTicks)
         playerVC.configureChapters(from: episode)
 
@@ -641,42 +692,39 @@ final class DetailViewController: UIViewController {
     private func playSeriesFromBestEpisode() {
         let seriesId = item.id
         playButton.isEnabled = false
-        Task { [weak self] in
+        track(Task { [weak self] in
             guard let self else { return }
             defer { self.playButton.isEnabled = true }
             do {
-                print("[Detail] Tap Play on series id=\(seriesId)")
+                Log.debug(.detail, "Tap Play on series")
                 var chosen = try await JellyfinAPI.shared.getNextUp(seriesId: seriesId)
-                if let chosen {
-                    print("[Detail] Tap NextUp → \(Self.episodeShortLabel(chosen)) id=\(chosen.id)")
-                } else {
-                    print("[Detail] Tap NextUp → nil, falling back to first episode")
+                if chosen == nil {
+                    Log.debug(.detail, "Tap NextUp → nil, falling back to first episode")
                     chosen = try await JellyfinAPI.shared.getFirstEpisode(seriesId: seriesId)
-                    if let chosen {
-                        print("[Detail] Tap FirstEpisode → \(Self.episodeShortLabel(chosen)) id=\(chosen.id)")
-                    } else {
-                        print("[Detail] Tap FirstEpisode → nil")
-                    }
                 }
 
                 guard let episode = chosen else {
-                    print("[Detail] No playable episode found for series \(seriesId)")
+                    Log.error(.detail, "No playable episode found for series")
                     return
                 }
 
                 // Re-fetch the episode by ID so resume ticks reflect the server's
                 // truth right now, not whatever was cached when NextUp ran.
                 let fresh = (try? await JellyfinAPI.shared.getItem(id: episode.id)) ?? episode
-                print("[Detail] Tap-resolved play target: \(Self.episodeShortLabel(fresh)) id=\(fresh.id) freshTicks=\((fresh.userData?.playbackPositionTicks ?? 0) / 10_000_000)s")
+                guard !Task.isCancelled else { return }
+                Log.debug(.detail, "Tap-resolved play target: \(Self.episodeShortLabel(fresh))")
                 self.playEpisode(fresh)
             } catch {
-                print("[Detail] playSeriesFromBestEpisode: \(error)")
+                Log.error(.detail, "playSeriesFromBestEpisode: \(error)")
             }
-        }
+        })
     }
 
+    /// Play is the primary action, but it's briefly disabled while a series
+    /// resolves its NextUp episode — provide listButton as a fallback so focus
+    /// never gets stranded on a disabled control.
     override var preferredFocusEnvironments: [UIFocusEnvironment] {
-        return [playButton]
+        return [playButton, listButton]
     }
 
 }

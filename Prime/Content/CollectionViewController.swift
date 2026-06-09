@@ -18,7 +18,10 @@ final class CollectionViewController: UIViewController {
     private var movies: [JellyfinItem] = []
     private var moviesStack: UIStackView?
 
-    private let horizontalPad: CGFloat = 80
+    private let horizontalPad: CGFloat = Layout.screenPadding
+
+    /// In-flight async work, cancelled on dealloc.
+    private var tasks: [Task<Void, Never>] = []
 
     init(item: JellyfinItem) {
         self.item = item
@@ -26,6 +29,13 @@ final class CollectionViewController: UIViewController {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    deinit { tasks.forEach { $0.cancel() } }
+
+    private func track(_ task: Task<Void, Never>) {
+        tasks.removeAll { $0.isCancelled }
+        tasks.append(task)
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -74,15 +84,16 @@ final class CollectionViewController: UIViewController {
 
         // Load backdrop
         let url = JellyfinAPI.shared.imageURL(itemId: item.id, imageType: "Backdrop", maxWidth: 1920)
-        Task {
+        track(Task { [weak self] in
             let image = await ImageLoader.shared.loadImage(from: url)
-            backdropImageView.image = image
+            guard let self, !Task.isCancelled else { return }
+            self.backdropImageView.image = image
 
             // Extract dominant color for theming
             if let color = image?.dominantColor {
-                tintOverlay.backgroundColor = color
+                self.tintOverlay.backgroundColor = color
             }
-        }
+        })
     }
 
     // MARK: - Scroll View
@@ -249,18 +260,17 @@ final class CollectionViewController: UIViewController {
 
         // Load logo
         let logoURL = JellyfinAPI.shared.imageURL(itemId: item.id, imageType: "Logo", maxWidth: 800)
-        Task {
+        track(Task { [weak self] in
             let logo = await ImageLoader.shared.loadImage(from: logoURL)
-            if let logo {
-                logoImageView.image = logo
-                logoImageView.isHidden = false
-                titleLabel.isHidden = true
+            guard let self, !Task.isCancelled, let logo else { return }
+            self.logoImageView.image = logo
+            self.logoImageView.isHidden = false
+            self.titleLabel.isHidden = true
 
-                let aspect = logo.size.width / logo.size.height
-                let targetWidth = min(200 * aspect, 700)
-                logoImageView.widthAnchor.constraint(equalToConstant: targetWidth).isActive = true
-            }
-        }
+            let aspect = logo.size.width / logo.size.height
+            let targetWidth = min(200 * aspect, 700)
+            self.logoImageView.widthAnchor.constraint(equalToConstant: targetWidth).isActive = true
+        })
     }
 
     // MARK: - Data
@@ -277,20 +287,22 @@ final class CollectionViewController: UIViewController {
     }
 
     private func loadMovies() {
-        Task {
+        track(Task { [weak self] in
+            guard let self else { return }
             do {
                 let response = try await JellyfinAPI.shared.getItems(
-                    parentId: item.id,
+                    parentId: self.item.id,
                     sortBy: "SortName",
                     sortOrder: "Ascending",
                     limit: 50
                 )
-                movies = response.items
-                buildMovieCards()
+                guard !Task.isCancelled else { return }
+                self.movies = response.items
+                self.buildMovieCards()
             } catch {
-                print("[Collection] Failed to load movies: \(error)")
+                Log.error(.jellyfin, "Collection movies load failed: \(error)")
             }
-        }
+        })
     }
 
     private func buildMovieCards() {

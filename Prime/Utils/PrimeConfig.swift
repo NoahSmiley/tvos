@@ -31,7 +31,10 @@ final class PrimeConfig {
     }
 
     var jellyfinPassword: String {
-        string(for: PrimeKeys.jellyfinPassword, bundledKey: "JellyfinPassword") ?? ""
+        // Prefer Keychain (where setJellyfin writes it); fall back to legacy
+        // UserDefaults and then bundled Secrets.plist.
+        if let kc = Keychain.string(for: PrimeKeys.jellyfinPassword), !kc.isEmpty { return kc }
+        return string(for: PrimeKeys.jellyfinPassword, bundledKey: "JellyfinPassword") ?? ""
     }
 
     /// Optional LAN URL used when reachable for high-bitrate playback.
@@ -44,7 +47,8 @@ final class PrimeConfig {
     func setJellyfin(serverURL: String, username: String, password: String) {
         defaults.set(serverURL, forKey: PrimeKeys.jellyfinServerURL)
         defaults.set(username,  forKey: PrimeKeys.jellyfinUsername)
-        defaults.set(password,  forKey: PrimeKeys.jellyfinPassword)
+        // Password is a credential → Keychain, never UserDefaults.
+        Keychain.set(password, for: PrimeKeys.jellyfinPassword)
     }
 
     // MARK: - Xtream IPTV

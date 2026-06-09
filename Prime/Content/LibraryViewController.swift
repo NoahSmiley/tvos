@@ -8,6 +8,9 @@ final class LibraryViewController: UIViewController {
     private var isLoading = false
     private var totalItems = 0
     private var skeletonGrid: SkeletonGridView?
+    private let headerLabel = UILabel()
+    private var errorCard: EmptyStateView?
+    private var loadTask: Task<Void, Never>?
 
     init(libraryType: LibraryType) {
         self.libraryType = libraryType
@@ -24,6 +27,8 @@ final class LibraryViewController: UIViewController {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    deinit { loadTask?.cancel() }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
@@ -37,9 +42,8 @@ final class LibraryViewController: UIViewController {
         let grid = SkeletonGridView(columns: 4, rows: 2)
         grid.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(grid)
-        let header = view.viewWithTag(300)!
         NSLayoutConstraint.activate([
-            grid.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 32),
+            grid.topAnchor.constraint(equalTo: headerLabel.bottomAnchor, constant: 32),
             grid.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 48),
             grid.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -48)
         ])
@@ -57,17 +61,15 @@ final class LibraryViewController: UIViewController {
     }
 
     private func setupHeader() {
-        let label = UILabel()
-        label.text = libraryType.title
-        label.font = AppTheme.font(48, weight: .bold)
-        label.textColor = .white
-        label.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(label)
-        label.tag = 300
+        headerLabel.text = libraryType.title
+        headerLabel.font = AppTheme.font(48, weight: .bold)
+        headerLabel.textColor = .white
+        headerLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(headerLabel)
 
         NSLayoutConstraint.activate([
-            label.topAnchor.constraint(equalTo: view.topAnchor, constant: 60),
-            label.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 48)
+            headerLabel.topAnchor.constraint(equalTo: view.topAnchor, constant: 60),
+            headerLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Layout.gutter)
         ])
     }
 
@@ -80,9 +82,8 @@ final class LibraryViewController: UIViewController {
         collectionView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(collectionView)
 
-        let header = view.viewWithTag(300)!
         NSLayoutConstraint.activate([
-            collectionView.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 32),
+            collectionView.topAnchor.constraint(equalTo: headerLabel.bottomAnchor, constant: 32),
             collectionView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             collectionView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             collectionView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
@@ -92,25 +93,56 @@ final class LibraryViewController: UIViewController {
     private func loadItems(startIndex: Int = 0) {
         guard !isLoading, JellyfinAPI.shared.isAuthenticated else { return }
         isLoading = true
+        errorCard?.removeFromSuperview()
+        errorCard = nil
 
-        Task {
+        loadTask = Task { [weak self] in
+            guard let self else { return }
+            defer { self.isLoading = false }
             do {
                 let response = try await JellyfinAPI.shared.getItems(
-                    includeItemTypes: libraryType.jellyfinType,
+                    includeItemTypes: self.libraryType.jellyfinType,
                     sortBy: "DateCreated",
                     sortOrder: "Descending",
                     startIndex: startIndex,
                     limit: 50
                 )
-                totalItems = response.totalRecordCount
-                items.append(contentsOf: response.items)
-                removeSkeleton()
-                collectionView.reloadData()
+                guard !Task.isCancelled else { return }
+                self.totalItems = response.totalRecordCount
+                self.items.append(contentsOf: response.items)
+                self.removeSkeleton()
+                self.collectionView.reloadData()
             } catch {
-                // Show inline error
+                Log.error(.jellyfin, "Library load failed: \(error)")
+                self.removeSkeleton()
+                // Only surface a full error card on the first page; a failed
+                // pagination fetch shouldn't blow away already-loaded content.
+                if startIndex == 0 { self.showError(error) }
             }
-            isLoading = false
         }
+    }
+
+    private func showError(_ error: Error) {
+        let card = EmptyStateView(
+            icon: "rectangle.on.rectangle.slash",
+            title: "Couldn't load \(libraryType.title)",
+            message: error.localizedDescription,
+            actionTitle: "Retry"
+        ) { [weak self] in
+            self?.showSkeleton()
+            self?.loadItems()
+        }
+        card.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(card)
+        NSLayoutConstraint.activate([
+            card.topAnchor.constraint(equalTo: headerLabel.bottomAnchor, constant: 40),
+            card.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            card.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            card.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
+        errorCard = card
+        setNeedsFocusUpdate()
+        updateFocusIfNeeded()
     }
 }
 

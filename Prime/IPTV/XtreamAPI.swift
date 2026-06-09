@@ -52,8 +52,13 @@ final class XtreamAPI {
             throw XtreamError.invalidResponse
         }
 
-        guard (200...299).contains(httpResponse.statusCode) else {
-            throw XtreamError.httpError(statusCode: httpResponse.statusCode)
+        // Distinguish auth failures so callers can prompt re-configuration,
+        // matching JellyfinAPI's behaviour (previously all mapped to httpError).
+        switch httpResponse.statusCode {
+        case 200...299: break
+        case 401:       throw XtreamError.unauthorized
+        case 403:       throw XtreamError.forbidden
+        default:        throw XtreamError.httpError(statusCode: httpResponse.statusCode)
         }
 
         do {
@@ -114,6 +119,9 @@ final class XtreamAPI {
             epgCache[streamId] = (entries, Date())
             return entries
         } catch {
+            // Empty result still degrades gracefully (UI shows "Live"), but log
+            // so a 401/500 from the provider is diagnosable instead of silent.
+            Log.error(.xtream, "EPG fetch failed for stream \(streamId): \(error)")
             return []
         }
     }

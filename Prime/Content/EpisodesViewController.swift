@@ -8,6 +8,8 @@ final class EpisodesViewController: UIViewController {
 
     private let tableView = UITableView(frame: .zero, style: .plain)
     private var episodes: [JellyfinItem] = []
+    private let titleLabel = UILabel()
+    private var loadTask: Task<Void, Never>?
 
     init(seriesId: String, seasonId: String, seasonName: String) {
         self.seriesId = seriesId
@@ -18,6 +20,8 @@ final class EpisodesViewController: UIViewController {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    deinit { loadTask?.cancel() }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -38,13 +42,11 @@ final class EpisodesViewController: UIViewController {
         backButton.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(backButton)
 
-        let titleLabel = UILabel()
         titleLabel.text = seasonName
         titleLabel.font = AppTheme.font(44, weight: .bold)
         titleLabel.textColor = .white
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(titleLabel)
-        titleLabel.tag = 400
 
         NSLayoutConstraint.activate([
             backButton.topAnchor.constraint(equalTo: view.topAnchor, constant: 40),
@@ -63,9 +65,8 @@ final class EpisodesViewController: UIViewController {
         tableView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(tableView)
 
-        let header = view.viewWithTag(400)!
         NSLayoutConstraint.activate([
-            tableView.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 32),
+            tableView.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 32),
             tableView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 40),
             tableView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -40),
             tableView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
@@ -73,14 +74,17 @@ final class EpisodesViewController: UIViewController {
     }
 
     private func loadEpisodes() {
-        Task {
+        loadTask = Task { [weak self] in
+            guard let self else { return }
             do {
-                episodes = try await JellyfinAPI.shared.getEpisodes(seriesId: seriesId, seasonId: seasonId)
-                tableView.reloadData()
+                let eps = try await JellyfinAPI.shared.getEpisodes(seriesId: self.seriesId, seasonId: self.seasonId)
+                guard !Task.isCancelled else { return }
+                self.episodes = eps
+                self.tableView.reloadData()
             } catch {
-                print("[Episodes] \(error)")
-                episodes = []
-                tableView.reloadData()
+                Log.error(.jellyfin, "Episodes load failed: \(error)")
+                self.episodes = []
+                self.tableView.reloadData()
             }
         }
     }

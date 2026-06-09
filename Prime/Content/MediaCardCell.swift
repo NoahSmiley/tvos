@@ -7,6 +7,12 @@ final class MediaCardCell: UICollectionViewCell {
     private let progressFill = UIView()
     private var progressWidthConstraint: NSLayoutConstraint?
 
+    /// Title that fades in *below* the poster only while focused — keeps the
+    /// poster art clean, surfaces the name contextually (the Apple TV pattern).
+    private let titleLabel = UILabel()
+    /// "4K" / "HD" quality chip pinned top-right of the poster.
+    private let badgeLabel = PaddedLabel()
+
     private var loadTask: Task<Void, Never>?
     private var currentItem: JellyfinItem?
 
@@ -18,46 +24,85 @@ final class MediaCardCell: UICollectionViewCell {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    /// The rounded poster container. Separate from contentView so the
+    /// focus-revealed title can sit *below* it without being clipped.
+    private let posterContainer = UIView()
+
     private func setupViews() {
         clipsToBounds = false
-        contentView.layer.cornerRadius = 12
-        contentView.clipsToBounds = true
+        contentView.clipsToBounds = false
+
+        posterContainer.layer.cornerRadius = Layout.cornerRadius
+        posterContainer.clipsToBounds = true
+        posterContainer.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(posterContainer)
 
         posterImageView.contentMode = .scaleAspectFill
         posterImageView.clipsToBounds = true
-        posterImageView.backgroundColor = UIColor(white: 0.12, alpha: 1)
+        posterImageView.backgroundColor = AppTheme.Elevation.low
         posterImageView.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(posterImageView)
+        posterContainer.addSubview(posterImageView)
 
-        progressBar.backgroundColor = UIColor(white: 0.3, alpha: 1)
+        progressBar.backgroundColor = UIColor(white: 0.3, alpha: 0.6)
         progressBar.layer.cornerRadius = 2
         progressBar.translatesAutoresizingMaskIntoConstraints = false
         progressBar.isHidden = true
-        contentView.addSubview(progressBar)
+        posterContainer.addSubview(progressBar)
 
         progressFill.backgroundColor = AppTheme.textActive
         progressFill.layer.cornerRadius = 2
         progressFill.translatesAutoresizingMaskIntoConstraints = false
         progressBar.addSubview(progressFill)
 
+        // Quality badge (4K / HD)
+        badgeLabel.font = AppTheme.font(15, weight: .bold)
+        badgeLabel.textColor = .white
+        badgeLabel.backgroundColor = UIColor.black.withAlphaComponent(0.55)
+        badgeLabel.layer.cornerRadius = 6
+        badgeLabel.clipsToBounds = true
+        badgeLabel.textInsets = UIEdgeInsets(top: 3, left: 8, bottom: 3, right: 8)
+        badgeLabel.isHidden = true
+        badgeLabel.translatesAutoresizingMaskIntoConstraints = false
+        posterContainer.addSubview(badgeLabel)
+
+        // Title revealed on focus, below the poster
+        titleLabel.font = AppTheme.font(20, weight: .medium)
+        titleLabel.textColor = AppTheme.text
+        titleLabel.numberOfLines = 1
+        titleLabel.alpha = 0
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(titleLabel)
+
         let progressWidth = progressFill.widthAnchor.constraint(equalToConstant: 0)
         progressWidthConstraint = progressWidth
 
         NSLayoutConstraint.activate([
-            posterImageView.topAnchor.constraint(equalTo: contentView.topAnchor),
-            posterImageView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            posterImageView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            posterImageView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+            posterContainer.topAnchor.constraint(equalTo: contentView.topAnchor),
+            posterContainer.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            posterContainer.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
 
-            progressBar.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-            progressBar.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            progressBar.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            posterImageView.topAnchor.constraint(equalTo: posterContainer.topAnchor),
+            posterImageView.leadingAnchor.constraint(equalTo: posterContainer.leadingAnchor),
+            posterImageView.trailingAnchor.constraint(equalTo: posterContainer.trailingAnchor),
+            posterImageView.bottomAnchor.constraint(equalTo: posterContainer.bottomAnchor),
+
+            badgeLabel.topAnchor.constraint(equalTo: posterContainer.topAnchor, constant: 10),
+            badgeLabel.trailingAnchor.constraint(equalTo: posterContainer.trailingAnchor, constant: -10),
+
+            progressBar.bottomAnchor.constraint(equalTo: posterContainer.bottomAnchor),
+            progressBar.leadingAnchor.constraint(equalTo: posterContainer.leadingAnchor),
+            progressBar.trailingAnchor.constraint(equalTo: posterContainer.trailingAnchor),
             progressBar.heightAnchor.constraint(equalToConstant: 4),
 
             progressFill.topAnchor.constraint(equalTo: progressBar.topAnchor),
             progressFill.leadingAnchor.constraint(equalTo: progressBar.leadingAnchor),
             progressFill.bottomAnchor.constraint(equalTo: progressBar.bottomAnchor),
-            progressWidth
+            progressWidth,
+
+            titleLabel.topAnchor.constraint(equalTo: posterContainer.bottomAnchor, constant: 10),
+            titleLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 2),
+            titleLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -2),
+            titleLabel.bottomAnchor.constraint(lessThanOrEqualTo: contentView.bottomAnchor)
         ])
     }
 
@@ -69,6 +114,15 @@ final class MediaCardCell: UICollectionViewCell {
 
     func configure(with item: JellyfinItem) {
         currentItem = item
+
+        titleLabel.text = item.seriesName ?? item.name
+
+        if let badge = item.qualityBadge {
+            badgeLabel.text = badge
+            badgeLabel.isHidden = false
+        } else {
+            badgeLabel.isHidden = true
+        }
 
         if let percentage = item.userData?.playedPercentage, percentage > 0 {
             progressBar.isHidden = false
@@ -87,19 +141,30 @@ final class MediaCardCell: UICollectionViewCell {
             return
         }
 
-        loadTask = Task {
+        loadTask = Task { [weak self] in
             let image = await ImageLoader.shared.loadImage(from: item.bestPosterURL)
-            if !Task.isCancelled {
-                posterImageView.image = image
+            guard let self, !Task.isCancelled else { return }
+            self.posterImageView.image = image
+            self.ambientColor = image?.dominantColor
+            // If we became focused before the image finished, push the ambient
+            // tint now that we know the color.
+            if self.isFocused, let color = self.ambientColor {
+                AmbientBackground.shared.apply(color)
             }
         }
     }
+
+    /// Dominant poster color, surfaced for the app's ambient-background bleed.
+    private(set) var ambientColor: UIColor?
 
     override func prepareForReuse() {
         super.prepareForReuse()
         loadTask?.cancel()
         posterImageView.image = nil
         progressBar.isHidden = true
+        badgeLabel.isHidden = true
+        titleLabel.alpha = 0
+        titleLabel.text = nil
         currentItem = nil
     }
 
@@ -141,16 +206,42 @@ final class MediaCardCell: UICollectionViewCell {
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         coordinator.addCoordinatedAnimations({
             if self.isFocused {
-                self.transform = CGAffineTransform(scaleX: 1.08, y: 1.08)
-                self.contentView.layer.shadowColor = UIColor.white.cgColor
-                self.contentView.layer.shadowOpacity = 0.3
-                self.contentView.layer.shadowRadius = 20
-                self.contentView.layer.shadowOffset = .zero
+                // Lift + scale with a soft, slightly cool drop shadow — the
+                // poster appears to float toward the viewer.
+                self.transform = CGAffineTransform(scaleX: 1.1, y: 1.1)
+                self.posterContainer.layer.shadowColor = UIColor.black.cgColor
+                self.posterContainer.layer.shadowOpacity = 0.5
+                self.posterContainer.layer.shadowRadius = 24
+                self.posterContainer.layer.shadowOffset = CGSize(width: 0, height: 12)
+                self.titleLabel.alpha = 1
             } else {
                 self.transform = .identity
-                self.contentView.layer.shadowOpacity = 0
+                self.posterContainer.layer.shadowOpacity = 0
+                self.titleLabel.alpha = 0
             }
         }, completion: nil)
+
+        // Bleed the focused poster's color into the app background.
+        if isFocused, let color = ambientColor {
+            AmbientBackground.shared.apply(color)
+        }
+    }
+}
+
+// MARK: - Padded Label (for badges)
+
+/// A UILabel with internal text insets — used for the quality badge chip.
+final class PaddedLabel: UILabel {
+    var textInsets: UIEdgeInsets = .zero { didSet { setNeedsDisplay() } }
+
+    override func drawText(in rect: CGRect) {
+        super.drawText(in: rect.inset(by: textInsets))
+    }
+
+    override var intrinsicContentSize: CGSize {
+        let base = super.intrinsicContentSize
+        return CGSize(width: base.width + textInsets.left + textInsets.right,
+                      height: base.height + textInsets.top + textInsets.bottom)
     }
 }
 

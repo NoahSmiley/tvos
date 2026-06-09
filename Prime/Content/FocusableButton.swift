@@ -14,27 +14,32 @@ final class FocusableButton: UIButton {
     func style(title: String, icon: String, isPrimary: Bool) {
         self.isPrimary = isPrimary
 
-        let config = UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)
-        setImage(UIImage(systemName: icon, withConfiguration: config), for: .normal)
-        setTitle(" \(title)", for: .normal)
-        titleLabel?.font = AppTheme.font(22, weight: .semibold)
+        // Modern UIButton.Configuration (contentEdgeInsets was deprecated in
+        // tvOS 15 and silently ignored under a configuration).
+        var config = UIButton.Configuration.plain()
+        config.title = " \(title)"
+        config.image = UIImage(systemName: icon,
+                               withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold))
+        config.imagePadding = 6
+        config.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 30, bottom: 14, trailing: 30)
+        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attr in
+            var attr = attr
+            attr.font = AppTheme.font(22, weight: .semibold)
+            return attr
+        }
+        configuration = config
 
         if isPrimary {
             normalBg = .white
-            backgroundColor = .white
             tintColor = .black
             setTitleColor(.black, for: .normal)
-            setTitleColor(.black, for: .focused)
         } else {
             normalBg = UIColor.white.withAlphaComponent(0.15)
-            backgroundColor = normalBg
             tintColor = .white
             setTitleColor(.white, for: .normal)
-            setTitleColor(.white, for: .focused)
         }
-
+        backgroundColor = normalBg
         layer.cornerRadius = 14
-        contentEdgeInsets = UIEdgeInsets(top: 14, left: 30, bottom: 14, right: 30)
     }
 
     override var canBecomeFocused: Bool { true }

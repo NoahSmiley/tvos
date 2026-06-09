@@ -66,8 +66,34 @@ final class MediaRowView: UIView {
     required init?(coder: NSCoder) { fatalError() }
 
     func setItems(_ items: [JellyfinItem]) {
+        // Preserve focus across reloads. When this row refreshes (e.g. Continue
+        // Watching after playback) while a card is focused, a bare reloadData()
+        // drops focus to an unpredictable element. Remember the focused index
+        // and ask the focus engine to land back on it after the reload.
+        let focusedIndex = collectionView.indexPathsForVisibleItems
+            .first { collectionView.cellForItem(at: $0)?.isFocused == true }?.item
+
         self.items = items
         collectionView.reloadData()
+
+        guard let focusedIndex, !items.isEmpty else { return }
+        let target = min(focusedIndex, items.count - 1)
+        collectionView.layoutIfNeeded()
+        pendingFocusIndex = target
+        setNeedsFocusUpdate()
+        updateFocusIfNeeded()
+    }
+
+    /// Index the focus engine should land on after a reload, consumed once.
+    private var pendingFocusIndex: Int?
+
+    override var preferredFocusEnvironments: [UIFocusEnvironment] {
+        if let idx = pendingFocusIndex,
+           let cell = collectionView.cellForItem(at: IndexPath(item: idx, section: 0)) {
+            pendingFocusIndex = nil
+            return [cell]
+        }
+        return super.preferredFocusEnvironments
     }
 }
 

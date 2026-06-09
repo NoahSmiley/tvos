@@ -22,6 +22,10 @@ final class RootViewController: UIViewController {
     // Remember which content view had focus before entering sidebar
     private weak var lastFocusedContentView: UIView?
 
+    // The most recently focused view anywhere (tracked in didUpdateFocus) —
+    // replaces the deprecated UIScreen.main.focusedView for nav-stack restore.
+    private weak var lastTrackedFocusedView: UIView?
+
     // Focus guide that covers the sidebar area — intercepts left-swipes from content
     // and directs them to the selected button
     private let sidebarFocusGuide = UIFocusGuide()
@@ -35,12 +39,18 @@ final class RootViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = AppTheme.background
         observeBackgroundTheme { [weak self] color in self?.view.backgroundColor = color }
+        AmbientBackground.shared.install(in: view)
         setupSidebar()
         setupSeparator()
         setupContentContainer()
         setupFocusGuides()
         sidebarVC.delegate = self
         navigateTo(.home)
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        AmbientBackground.shared.layout()
     }
 
     // MARK: - Layout
@@ -122,7 +132,9 @@ final class RootViewController: UIViewController {
         sidebarWidthConstraint.constant = targetWidth
         sidebarVC.setSidebarExpanded(expanded)
 
-        UIView.animate(withDuration: 0.35, delay: 0, options: [.curveEaseOut]) {
+        UIView.animate(withDuration: Motion.standard, delay: 0,
+                       usingSpringWithDamping: 0.85, initialSpringVelocity: 0.3,
+                       options: [.curveEaseOut, .allowUserInteraction]) {
             self.view.layoutIfNeeded()
         }
     }
@@ -133,6 +145,7 @@ final class RootViewController: UIViewController {
         super.didUpdateFocus(in: context, with: coordinator)
 
         guard let next = context.nextFocusedView else { return }
+        lastTrackedFocusedView = next
         let nextInSidebar = next.isDescendant(of: sidebarVC.view)
         let prevInContent = context.previouslyFocusedView.map { $0.isDescendant(of: contentContainerView) } ?? false
 
@@ -156,6 +169,8 @@ final class RootViewController: UIViewController {
         if nextInSidebar {
             // Focus is in sidebar — disable the sidebar overlay guide so user can navigate tabs
             sidebarFocusGuide.isEnabled = false
+            // Ambient bleed is a content affordance; fade it out in the sidebar.
+            AmbientBackground.shared.clear()
 
             // Content guide points back to last focused content view
             if let saved = lastFocusedContentView, saved.window != nil, saved.canBecomeFocused {
@@ -241,10 +256,12 @@ final class RootViewController: UIViewController {
 
     /// Push a detail view into the content area (keeps sidebar visible)
     func showDetail(_ detailVC: UIViewController) {
-        // Save current state to stack before navigating, including the currently focused view
+        // Save current state to stack before navigating, including the currently
+        // focused view. We track focus ourselves in didUpdateFocus
+        // (`lastTrackedFocusedView`) instead of the deprecated
+        // UIScreen.main.focusedView.
         if let currentVC = currentContentVC {
-            let focused = UIScreen.main.focusedView
-            navigationStack.append((vc: currentVC, destination: currentDestination, focusedView: focused))
+            navigationStack.append((vc: currentVC, destination: currentDestination, focusedView: lastTrackedFocusedView))
         }
         currentDestination = nil
         lastFocusedContentView = nil
@@ -282,6 +299,9 @@ final class RootViewController: UIViewController {
         }
         if newVC.view.superview !== contentContainerView {
             newVC.view.alpha = 0
+            // Subtle rise-and-fade — content settles into place rather than
+            // hard-cutting, which reads as more considered/premium.
+            newVC.view.transform = CGAffineTransform(translationX: 0, y: 24)
             contentContainerView.addSubview(newVC.view)
             newVC.view.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([
@@ -291,8 +311,10 @@ final class RootViewController: UIViewController {
                 newVC.view.bottomAnchor.constraint(equalTo: contentContainerView.bottomAnchor)
             ])
 
-            UIView.animate(withDuration: 0.15) {
+            UIView.animate(withDuration: Motion.standard, delay: 0,
+                           options: [.curveEaseOut, .allowUserInteraction]) {
                 newVC.view.alpha = 1
+                newVC.view.transform = .identity
             }
         }
         newVC.didMove(toParent: self)

@@ -32,7 +32,7 @@ final class JellyfinAPI {
         session = URLSession(configuration: config)
         decoder = JSONDecoder()
 
-        accessToken = defaults.string(forKey: PrimeKeys.jellyfinToken)
+        accessToken = Keychain.string(for: PrimeKeys.jellyfinToken)
         userId = defaults.string(forKey: PrimeKeys.jellyfinUserId)
     }
 
@@ -50,22 +50,36 @@ final class JellyfinAPI {
         let username = PrimeConfig.shared.jellyfinUsername
         let password = PrimeConfig.shared.jellyfinPassword
         guard !username.isEmpty else {
-            print("[Jellyfin] No username configured — skipping auto-login")
+            Log.info(.jellyfin, "No username configured — skipping auto-login")
             return
         }
 
         do {
             let user = try await authenticate(username: username, password: password)
-            print("[Jellyfin] Auto-login succeeded as \(user.name), userId=\(userId ?? "nil")")
+            Log.info(.jellyfin, "Auto-login succeeded as \(user.name)")
         } catch {
-            print("[Jellyfin] Auto-login failed: \(error)")
+            Log.error(.jellyfin, "Auto-login failed: \(error)")
         }
     }
 
-    /// Probe the configured LAN host once. Cached for the session.
-    func probeLanReachability() async {
+    /// When the LAN reachability probe last ran. Used to re-probe before
+    /// playback if the cached result is stale (network may have changed since
+    /// launch — e.g. user left the house, dropped to cellular hotspot).
+    private var lanProbedAt: Date?
+    private let lanProbeTTL: TimeInterval = 30
+
+    /// Probe the configured LAN host. Result cached for `lanProbeTTL` seconds so
+    /// a network change mid-session doesn't keep us pointed at an unreachable
+    /// LAN host (which previously produced silent stream failures).
+    func probeLanReachability(force: Bool = false) async {
+        if !force, let probedAt = lanProbedAt,
+           Date().timeIntervalSince(probedAt) < lanProbeTTL {
+            return
+        }
+
         guard let lan = PrimeConfig.shared.jellyfinLanURL else {
             lanIsReachable = false
+            lanProbedAt = Date()
             return
         }
 
@@ -79,7 +93,8 @@ final class JellyfinAPI {
         } catch {
             lanIsReachable = false
         }
-        print("[Jellyfin] LAN reachable: \(lanIsReachable)")
+        lanProbedAt = Date()
+        Log.info(.jellyfin, "LAN reachable: \(lanIsReachable)")
     }
 
     // MARK: - Auth Header
@@ -107,7 +122,7 @@ final class JellyfinAPI {
             throw JellyfinError.notConfigured
         }
 
-        print("[Jellyfin] POST \(url.absoluteString)")
+        Log.info(.jellyfin, "POST \(Log.url(url))")
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -122,7 +137,7 @@ final class JellyfinAPI {
             throw JellyfinError.networkError
         }
 
-        print("[Jellyfin] Auth response: \(http.statusCode)")
+        Log.info(.jellyfin, "Auth response: \(http.statusCode)")
 
         guard http.statusCode == 200 else {
             throw JellyfinError.authenticationFailed
@@ -132,7 +147,8 @@ final class JellyfinAPI {
         accessToken = authResponse.accessToken
         userId = authResponse.user.id
 
-        UserDefaults.standard.set(accessToken, forKey: PrimeKeys.jellyfinToken)
+        // Token is a long-lived credential → Keychain, not UserDefaults.
+        Keychain.set(accessToken, for: PrimeKeys.jellyfinToken)
         UserDefaults.standard.set(userId, forKey: PrimeKeys.jellyfinUserId)
 
         return authResponse.user
@@ -141,7 +157,7 @@ final class JellyfinAPI {
     func logout() {
         accessToken = nil
         userId = nil
-        UserDefaults.standard.removeObject(forKey: PrimeKeys.jellyfinToken)
+        Keychain.remove(PrimeKeys.jellyfinToken)
         UserDefaults.standard.removeObject(forKey: PrimeKeys.jellyfinUserId)
     }
 
@@ -342,8 +358,7 @@ final class JellyfinAPI {
             "PlayMethod":    "Transcode",
             "CanSeek":       true
         ]
-        do { try await post(path: "Sessions/Playing", body: body) }
-        catch { print("[Jellyfin] reportPlaybackStart failed: \(error)") }
+        await postWithRetry(path: "Sessions/Playing", body: body, label: "reportPlaybackStart")
     }
 
     func reportPlaybackProgress(
@@ -363,10 +378,14 @@ final class JellyfinAPI {
             "CanSeek":       true,
             "EventName":     "timeupdate"
         ]
+        // Progress fires every 10s; a single failure is fine to drop (the next
+        // tick supersedes it), so no retry — but log on 401 so expiry is visible.
         do { try await post(path: "Sessions/Playing/Progress", body: body) }
-        catch { print("[Jellyfin] reportPlaybackProgress failed: \(error)") }
+        catch { Log.error(.jellyfin, "reportPlaybackProgress failed: \(error)") }
     }
 
+    /// Stopped is the most important report (it persists the final resume
+    /// position). Retry with backoff so a transient blip doesn't lose progress.
     func reportPlaybackStopped(
         itemId: String,
         positionTicks: Int64,
@@ -379,8 +398,40 @@ final class JellyfinAPI {
             "PositionTicks": positionTicks,
             "PlaySessionId": playSessionId
         ]
-        do { try await post(path: "Sessions/Playing/Stopped", body: body) }
-        catch { print("[Jellyfin] reportPlaybackStopped failed: \(error)") }
+        await postWithRetry(path: "Sessions/Playing/Stopped", body: body, label: "reportPlaybackStopped")
+    }
+
+    /// POSTs with up to 3 attempts and exponential backoff (0.5s, 1.5s). On a
+    /// 401 it refreshes the session token via auto-login once, then retries —
+    /// so an expired token mid-playback no longer silently loses resume state.
+    private func postWithRetry(path: String, body: [String: Any], label: String) async {
+        let delays: [UInt64] = [500_000_000, 1_500_000_000]
+        var didReauth = false
+
+        for attempt in 0...delays.count {
+            do {
+                try await post(path: path, body: body)
+                return
+            } catch JellyfinError.unauthorized where !didReauth {
+                didReauth = true
+                Log.error(.jellyfin, "\(label): 401 — re-authenticating")
+                await autoLoginPreservingNothing()
+                // retry immediately after re-auth (no backoff sleep)
+            } catch {
+                if attempt < delays.count {
+                    Log.error(.jellyfin, "\(label) attempt \(attempt + 1) failed: \(error) — retrying")
+                    try? await Task.sleep(nanoseconds: delays[attempt])
+                } else {
+                    Log.error(.jellyfin, "\(label) failed after retries: \(error)")
+                }
+            }
+        }
+    }
+
+    /// Re-runs auto-login to refresh an expired token. Separate name so the
+    /// retry path reads clearly at the call site.
+    private func autoLoginPreservingNothing() async {
+        await autoLogin()
     }
 
     // MARK: - Images
@@ -411,12 +462,12 @@ final class JellyfinAPI {
         var request = URLRequest(url: url)
         request.setValue(authHeader, forHTTPHeaderField: "X-Emby-Authorization")
 
-        print("[Jellyfin] GET \(url.absoluteString)")
+        Log.debug(.jellyfin, "GET \(Log.url(url))")
 
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw JellyfinError.networkError }
 
-        print("[Jellyfin] -> \(http.statusCode) (\(data.count) bytes)")
+        Log.debug(.jellyfin, "-> \(http.statusCode) (\(data.count) bytes)")
 
         if http.statusCode == 401 { throw JellyfinError.unauthorized }
         guard (200...299).contains(http.statusCode) else {
@@ -436,8 +487,12 @@ final class JellyfinAPI {
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (_, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-            throw JellyfinError.networkError
+        guard let http = response as? HTTPURLResponse else { throw JellyfinError.networkError }
+
+        // Distinguish 401 so callers can trigger re-auth (matches get()).
+        if http.statusCode == 401 { throw JellyfinError.unauthorized }
+        guard (200...299).contains(http.statusCode) else {
+            throw JellyfinError.serverError(http.statusCode)
         }
     }
 }

@@ -106,6 +106,13 @@ final class ThumbnailCardCell: UICollectionViewCell {
             subtitleLabel.text = nil
         }
 
+        // On a partially-watched item, surface "23 min left" — the premium
+        // Continue Watching affordance.
+        if let mins = item.minutesRemaining {
+            let prefix = subtitleLabel.text.map { "\($0)  ·  " } ?? ""
+            subtitleLabel.text = "\(prefix)\(mins) min left"
+        }
+
         // Progress
         if let percentage = item.userData?.playedPercentage, percentage > 0 {
             progressBar.isHidden = false
@@ -118,12 +125,11 @@ final class ThumbnailCardCell: UICollectionViewCell {
         // Load thumbnail — use backdrop for episodes (horizontal), fall back to primary
         loadTask?.cancel()
         thumbImageView.image = nil
-        loadTask = Task {
+        loadTask = Task { [weak self] in
             let url = item.backdropImageURL ?? item.primaryImageURL
             let image = await ImageLoader.shared.loadImage(from: url)
-            if !Task.isCancelled {
-                thumbImageView.image = image
-            }
+            guard let self, !Task.isCancelled else { return }
+            self.thumbImageView.image = image
         }
     }
 
