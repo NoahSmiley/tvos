@@ -216,6 +216,7 @@ final class DetailViewController: UIViewController {
 
     private func setupScrollView() {
         scrollView.contentInsetAdjustmentBehavior = .never
+        scrollView.showsVerticalScrollIndicator = false
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scrollView)
         NSLayoutConstraint.activate([

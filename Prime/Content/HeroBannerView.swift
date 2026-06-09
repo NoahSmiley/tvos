@@ -55,7 +55,11 @@ final class HeroBannerView: UIView {
         cardView.addSubview(imageView)
 
         // Bottom gradient — a long fade so the hero melts continuously into the
-        // page below it (no hard banner edge). Ends fully at the page color.
+        // page below it (no hard banner edge). Lives on the *card*, not the
+        // image: the image is 16:9 and gets clipped by the shorter card, so an
+        // image-mapped gradient never reaches its solid stop and leaves a
+        // visible seam at the clip edge. Card-mapped, it ends exactly at the
+        // card's bottom at full page color.
         let bg = bgColor.cgColor
         let clear = UIColor.clear.cgColor
         bottomGradient.colors = [
@@ -64,8 +68,8 @@ final class HeroBannerView: UIView {
             UIColor(white: 0.02, alpha: 0.82).cgColor,
             bg
         ]
-        bottomGradient.locations = [0.0, 0.52, 0.78, 1.0]
-        imageView.layer.addSublayer(bottomGradient)
+        bottomGradient.locations = [0.0, 0.45, 0.74, 1.0]
+        cardView.layer.addSublayer(bottomGradient)
 
         // Left-side scrim — guarantees the title/metadata column stays legible
         // over any backdrop (the cinematic "text always reads" treatment).
@@ -77,7 +81,7 @@ final class HeroBannerView: UIView {
         leftScrim.locations = [0.0, 0.38, 0.72]
         leftScrim.startPoint = CGPoint(x: 0, y: 0.5)
         leftScrim.endPoint = CGPoint(x: 1, y: 0.5)
-        imageView.layer.addSublayer(leftScrim)
+        cardView.layer.addSublayer(leftScrim)
 
         // Movie/show logo
         logoImageView.contentMode = .scaleAspectFit
@@ -181,9 +185,39 @@ final class HeroBannerView: UIView {
         super.layoutSubviews()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        bottomGradient.frame = imageView.bounds
-        leftScrim.frame = imageView.bounds
+        bottomGradient.frame = cardView.bounds
+        leftScrim.frame = cardView.bounds
         CATransaction.commit()
+    }
+
+    // MARK: - Scroll choreography
+
+    /// Drives the hero's exit as the page scrolls. The backdrop lags the
+    /// scroll (the behind-glass depth cue) while the editorial layer — logo,
+    /// meta, synopsis, button — clears out *fast*, so rows scrolling up pass
+    /// over a quiet dimmed image, never over legible text.
+    func applyScrollEffect(offset y: CGFloat) {
+        guard y > 0 else {
+            transform = .identity
+            setEditorialAlpha(1)
+            imageView.alpha = 1
+            return
+        }
+        transform = CGAffineTransform(translationX: 0, y: y * 0.45)
+        // Text is fully gone within ~120pt of scroll — well before the first
+        // row's titles can reach its altitude.
+        setEditorialAlpha(max(0, 1 - y / 120))
+        // The image dims on a longer ramp; rows pass over a dark still.
+        imageView.alpha = max(0.1, 1 - y / 560)
+    }
+
+    private func setEditorialAlpha(_ alpha: CGFloat) {
+        logoImageView.alpha = alpha
+        titleLabel.alpha = alpha
+        metaLabel.alpha = alpha
+        overviewLabel.alpha = alpha
+        watchButton.alpha = alpha
+        dotsStack.alpha = alpha
     }
 
     // MARK: - Data
@@ -308,8 +342,9 @@ final class HeroBannerView: UIView {
 
         cycleTimer = Timer.scheduledTimer(withTimeInterval: 8, repeats: true) { [weak self] _ in
             guard let self else { return }
-            // Don't swap the hero out from under a user who's focused on it.
-            guard !self.containsFocusedView else { return }
+            // Don't swap the hero out from under a user who's focused on it,
+            // and don't churn images/network while scrolled away down the page.
+            guard !self.containsFocusedView, self.transform == .identity else { return }
             let next = (self.currentIndex + 1) % self.items.count
             self.showItem(at: next, animated: true)
         }

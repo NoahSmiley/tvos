@@ -60,6 +60,7 @@ final class LiveTVViewController: UIViewController {
 
     private func setupLayout() {
         scrollView.contentInsetAdjustmentBehavior = .never
+        scrollView.showsVerticalScrollIndicator = false
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scrollView)
 
