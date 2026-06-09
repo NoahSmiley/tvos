@@ -206,18 +206,20 @@ final class MediaCardCell: UICollectionViewCell {
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         coordinator.addCoordinatedAnimations({
             if self.isFocused {
-                // Lift + scale with a soft, slightly cool drop shadow — the
-                // poster appears to float toward the viewer.
+                // Lift + scale with a deep layered shadow; a thin gold edge
+                // glints around the poster the way premium UIs ring focus.
                 self.transform = CGAffineTransform(scaleX: 1.1, y: 1.1)
-                self.posterContainer.layer.shadowColor = UIColor.black.cgColor
-                self.posterContainer.layer.shadowOpacity = 0.5
-                self.posterContainer.layer.shadowRadius = 24
-                self.posterContainer.layer.shadowOffset = CGSize(width: 0, height: 12)
+                Shadow.lifted.apply(to: self.posterContainer.layer)
+                self.posterContainer.layer.borderWidth = 2
+                self.posterContainer.layer.borderColor = AppTheme.accent.withAlphaComponent(0.9).cgColor
                 self.titleLabel.alpha = 1
+                self.titleLabel.textColor = .white
             } else {
                 self.transform = .identity
                 self.posterContainer.layer.shadowOpacity = 0
+                self.posterContainer.layer.borderWidth = 0
                 self.titleLabel.alpha = 0
+                self.titleLabel.textColor = AppTheme.text
             }
         }, completion: nil)
 

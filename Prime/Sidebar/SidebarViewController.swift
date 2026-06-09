@@ -14,16 +14,42 @@ final class SidebarViewController: UIViewController {
 
     // MARK: - Lifecycle
 
+    private let glass = GlassView(style: .chrome, cornerRadius: 0)
+    private let edgeHairline = UIView()
+
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = AppTheme.background
-        observeBackgroundTheme { [weak self] color in self?.view.backgroundColor = color }
+        view.backgroundColor = .clear
+        setupGlassBackground()
         setupMenu()
         setupCollapseButton()
         selectDestination(.home, animated: false)
     }
 
     // MARK: - Setup
+
+    /// Frosted-glass backing so the rail floats over the content/artwork, with
+    /// a gold-tinted hairline down its trailing edge.
+    private func setupGlassBackground() {
+        glass.translatesAutoresizingMaskIntoConstraints = false
+        view.insertSubview(glass, at: 0)
+
+        edgeHairline.backgroundColor = AppTheme.hairline
+        edgeHairline.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(edgeHairline)
+
+        NSLayoutConstraint.activate([
+            glass.topAnchor.constraint(equalTo: view.topAnchor),
+            glass.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            glass.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            glass.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+            edgeHairline.topAnchor.constraint(equalTo: view.topAnchor),
+            edgeHairline.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            edgeHairline.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            edgeHairline.widthAnchor.constraint(equalToConstant: 1)
+        ])
+    }
 
     private func setupMenu() {
         stackView.axis = .vertical

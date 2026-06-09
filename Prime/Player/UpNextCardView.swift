@@ -37,13 +37,14 @@ final class UpNextCardView: UIView {
         loadTask?.cancel()
     }
 
+    private let glass = GlassView(style: .overlay, cornerRadius: 18)
+
     private func build(episode: JellyfinItem) {
-        backgroundColor = AppTheme.Elevation.high.withAlphaComponent(0.96)
-        layer.cornerRadius = 16
-        layer.shadowColor = UIColor.black.cgColor
-        layer.shadowOpacity = 0.6
-        layer.shadowRadius = 30
-        layer.shadowOffset = CGSize(width: 0, height: 16)
+        backgroundColor = .clear
+        // Frosted-glass backing instead of a flat panel.
+        glass.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(glass)
+        Shadow.deep.apply(to: layer)
         translatesAutoresizingMaskIntoConstraints = false
 
         thumbnail.contentMode = .scaleAspectFill
@@ -98,7 +99,13 @@ final class UpNextCardView: UIView {
             subtitleLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -24),
 
             playButton.leadingAnchor.constraint(equalTo: upNextLabel.leadingAnchor),
-            playButton.bottomAnchor.constraint(equalTo: thumbnail.bottomAnchor)
+            playButton.bottomAnchor.constraint(equalTo: thumbnail.bottomAnchor),
+
+            // Glass fills the whole card, behind all content.
+            glass.topAnchor.constraint(equalTo: topAnchor),
+            glass.leadingAnchor.constraint(equalTo: leadingAnchor),
+            glass.trailingAnchor.constraint(equalTo: trailingAnchor),
+            glass.bottomAnchor.constraint(equalTo: bottomAnchor)
         ])
     }
 

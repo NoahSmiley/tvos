@@ -10,6 +10,7 @@ final class HeroBannerView: UIView {
     private let bottomGradient = CAGradientLayer()
     private let logoImageView = UIImageView()
     private let titleLabel = UILabel()
+    private let metaLabel = UILabel()
     private let watchButton = FocusableButton()
     private let dotsStack = UIStackView()
 
@@ -61,12 +62,22 @@ final class HeroBannerView: UIView {
         cardView.addSubview(logoImageView)
 
         // Fallback title
-        titleLabel.font = AppTheme.font(48, weight: .bold)
+        titleLabel.font = AppTheme.font(66, weight: .bold)
         titleLabel.textColor = .white
         titleLabel.numberOfLines = 2
         titleLabel.isHidden = true
+        titleLabel.layer.shadowColor = UIColor.black.cgColor
+        titleLabel.layer.shadowRadius = 12
+        titleLabel.layer.shadowOpacity = 0.6
+        titleLabel.layer.shadowOffset = CGSize(width: 0, height: 4)
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         cardView.addSubview(titleLabel)
+
+        // Metadata line (year · rating · genres) — small caps feel, gold accent
+        metaLabel.font = AppTheme.font(21, weight: .semibold)
+        metaLabel.textColor = UIColor(white: 0.85, alpha: 1)
+        metaLabel.translatesAutoresizingMaskIntoConstraints = false
+        cardView.addSubview(metaLabel)
 
         // Watch Now button — FocusableButton for the strong, consistent focus
         // treatment used across the app.
@@ -83,11 +94,11 @@ final class HeroBannerView: UIView {
         cardView.addSubview(dotsStack)
 
         NSLayoutConstraint.activate([
-            // Card — edge to edge, fixed height
+            // Card — edge to edge, taller for a cinematic feel
             cardView.topAnchor.constraint(equalTo: topAnchor),
             cardView.leadingAnchor.constraint(equalTo: leadingAnchor),
             cardView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            cardView.heightAnchor.constraint(equalToConstant: 550),
+            cardView.heightAnchor.constraint(equalToConstant: 620),
             bottomAnchor.constraint(equalTo: cardView.bottomAnchor),
 
             // Image pinned to top, extends below card — card clips the bottom
@@ -97,22 +108,26 @@ final class HeroBannerView: UIView {
             imageView.heightAnchor.constraint(equalTo: cardView.widthAnchor, multiplier: 9.0 / 16.0),
 
             // Logo
-            logoImageView.leadingAnchor.constraint(equalTo: cardView.leadingAnchor, constant: 40),
-            logoImageView.bottomAnchor.constraint(equalTo: watchButton.topAnchor, constant: -20),
-            logoImageView.widthAnchor.constraint(lessThanOrEqualToConstant: 400),
-            logoImageView.heightAnchor.constraint(lessThanOrEqualToConstant: 130),
+            logoImageView.leadingAnchor.constraint(equalTo: cardView.leadingAnchor, constant: Layout.gutter),
+            logoImageView.bottomAnchor.constraint(equalTo: metaLabel.topAnchor, constant: -22),
+            logoImageView.widthAnchor.constraint(lessThanOrEqualToConstant: 440),
+            logoImageView.heightAnchor.constraint(lessThanOrEqualToConstant: 150),
 
             // Fallback title
-            titleLabel.leadingAnchor.constraint(equalTo: cardView.leadingAnchor, constant: 40),
-            titleLabel.bottomAnchor.constraint(equalTo: watchButton.topAnchor, constant: -16),
-            titleLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 600),
+            titleLabel.leadingAnchor.constraint(equalTo: cardView.leadingAnchor, constant: Layout.gutter),
+            titleLabel.bottomAnchor.constraint(equalTo: metaLabel.topAnchor, constant: -16),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: cardView.trailingAnchor, constant: -300),
+
+            // Metadata line
+            metaLabel.leadingAnchor.constraint(equalTo: cardView.leadingAnchor, constant: Layout.gutter),
+            metaLabel.bottomAnchor.constraint(equalTo: watchButton.topAnchor, constant: -18),
 
             // Watch button
-            watchButton.leadingAnchor.constraint(equalTo: cardView.leadingAnchor, constant: 40),
-            watchButton.bottomAnchor.constraint(equalTo: cardView.bottomAnchor, constant: -32),
+            watchButton.leadingAnchor.constraint(equalTo: cardView.leadingAnchor, constant: Layout.gutter),
+            watchButton.bottomAnchor.constraint(equalTo: cardView.bottomAnchor, constant: -44),
 
             // Page dots
-            dotsStack.trailingAnchor.constraint(equalTo: cardView.trailingAnchor, constant: -40),
+            dotsStack.trailingAnchor.constraint(equalTo: cardView.trailingAnchor, constant: -Layout.gutter),
             dotsStack.centerYAnchor.constraint(equalTo: watchButton.centerYAnchor)
         ])
     }
@@ -175,16 +190,41 @@ final class HeroBannerView: UIView {
                     self.titleLabel.text = item.seriesName ?? item.name
                     self.titleLabel.isHidden = false
                 }
+                self.metaLabel.attributedText = Self.metaText(for: item)
             }
 
             if animated {
-                UIView.transition(with: self.cardView, duration: 0.8, options: .transitionCrossDissolve) {
+                UIView.transition(with: self.cardView, duration: Motion.cinematic, options: .transitionCrossDissolve) {
                     applyChanges()
                 }
             } else {
                 applyChanges()
             }
         }
+    }
+
+    /// Builds "2008 · TV-MA · Drama · Crime" with gold dot separators.
+    private static func metaText(for item: JellyfinItem) -> NSAttributedString {
+        var parts: [String] = []
+        if let year = item.productionYear { parts.append("\(year)") }
+        if let rating = item.officialRating { parts.append(rating) }
+        if let genres = item.genres?.prefix(2), !genres.isEmpty {
+            parts.append(genres.joined(separator: " · "))
+        }
+        let result = NSMutableAttributedString()
+        for (i, part) in parts.enumerated() {
+            if i > 0 {
+                result.append(NSAttributedString(string: "   ·   ", attributes: [
+                    .foregroundColor: AppTheme.accent,
+                    .font: AppTheme.font(21, weight: .bold)
+                ]))
+            }
+            result.append(NSAttributedString(string: part, attributes: [
+                .foregroundColor: UIColor(white: 0.88, alpha: 1),
+                .font: AppTheme.font(21, weight: .semibold)
+            ]))
+        }
+        return result
     }
 
     // MARK: - Actions

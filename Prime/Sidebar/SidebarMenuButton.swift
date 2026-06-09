@@ -6,11 +6,14 @@ final class SidebarMenuButton: UIButton {
 
     private let iconView = UIImageView()
     private let titleLabel2 = UILabel()
+    private let selectionBar = UIView()   // gold accent bar for the selected tab
     private var isItemSelected = false
 
     private var isCollapsed = false
     private var iconLeadingConstraint: NSLayoutConstraint!
     private var iconCenterXConstraint: NSLayoutConstraint!
+
+    private let restingColor = UIColor(white: 0.5, alpha: 1)
 
     init(destination: SidebarDestination) {
         self.destination = destination
@@ -30,17 +33,31 @@ final class SidebarMenuButton: UIButton {
 
         let config = UIImage.SymbolConfiguration(pointSize: 26, weight: .medium)
         iconView.image = UIImage(systemName: destination.iconName, withConfiguration: config)
-        iconView.tintColor = UIColor(white: 0.45, alpha: 1)
+        iconView.tintColor = restingColor
         iconView.contentMode = .scaleAspectFit
         iconView.translatesAutoresizingMaskIntoConstraints = false
 
         titleLabel2.text = destination.title
-        titleLabel2.font = AppTheme.font(28, weight: .semibold)
-        titleLabel2.textColor = UIColor(white: 0.45, alpha: 1)
+        titleLabel2.font = AppTheme.font(27, weight: .semibold)
+        titleLabel2.textColor = restingColor
         titleLabel2.translatesAutoresizingMaskIntoConstraints = false
+
+        // Gold selection bar — sits at the leading edge, fades in when selected.
+        selectionBar.backgroundColor = AppTheme.accent
+        selectionBar.layer.cornerRadius = 2
+        selectionBar.alpha = 0
+        selectionBar.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(selectionBar)
 
         addSubview(iconView)
         addSubview(titleLabel2)
+
+        NSLayoutConstraint.activate([
+            selectionBar.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+            selectionBar.centerYAnchor.constraint(equalTo: centerYAnchor),
+            selectionBar.widthAnchor.constraint(equalToConstant: 4),
+            selectionBar.heightAnchor.constraint(equalToConstant: 28)
+        ])
 
         iconLeadingConstraint = iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20)
         iconCenterXConstraint = iconView.centerXAnchor.constraint(equalTo: centerXAnchor)
@@ -75,13 +92,16 @@ final class SidebarMenuButton: UIButton {
     func setSelected(_ selected: Bool, animated: Bool) {
         isItemSelected = selected
         let update = {
-            self.iconView.tintColor = selected ? .white : UIColor(white: 0.45, alpha: 1)
-            self.titleLabel2.textColor = selected ? .white : UIColor(white: 0.45, alpha: 1)
-            self.backgroundColor = (selected && !self.isCollapsed) ? UIColor.white.withAlphaComponent(0.08) : .clear
+            if !self.isFocused {
+                self.iconView.tintColor = selected ? .white : self.restingColor
+                self.titleLabel2.textColor = selected ? .white : self.restingColor
+                self.backgroundColor = .clear
+            }
+            self.selectionBar.alpha = (selected && !self.isCollapsed) ? 1 : 0
         }
 
         if animated {
-            UIView.animate(withDuration: 0.25, animations: update)
+            UIView.animate(withDuration: Motion.quick, animations: update)
         } else {
             update()
         }
@@ -92,13 +112,8 @@ final class SidebarMenuButton: UIButton {
         titleLabel2.alpha = expanded ? 1 : 0
         iconLeadingConstraint.isActive = expanded
         iconCenterXConstraint.isActive = !expanded
-
-        // Remove background highlight when collapsed
-        if !expanded {
-            backgroundColor = .clear
-        } else if isItemSelected {
-            backgroundColor = UIColor.white.withAlphaComponent(0.08)
-        }
+        selectionBar.alpha = (expanded && isItemSelected) ? 1 : 0
+        if !isFocused { backgroundColor = .clear }
     }
 
     // MARK: - Focus
@@ -106,15 +121,16 @@ final class SidebarMenuButton: UIButton {
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         coordinator.addCoordinatedAnimations({
             if self.isFocused {
-                self.backgroundColor = UIColor.white.withAlphaComponent(0.15)
+                // Glass pill: a translucent gold-tinted highlight, gentle lift.
+                self.backgroundColor = AppTheme.accent.withAlphaComponent(0.18)
                 self.transform = CGAffineTransform(scaleX: 1.05, y: 1.05)
-                self.iconView.tintColor = .white
+                self.iconView.tintColor = AppTheme.accentBright
                 self.titleLabel2.textColor = .white
             } else {
-                self.backgroundColor = (self.isItemSelected && !self.isCollapsed) ? UIColor.white.withAlphaComponent(0.08) : .clear
+                self.backgroundColor = .clear
                 self.transform = .identity
-                self.iconView.tintColor = self.isItemSelected ? .white : UIColor(white: 0.45, alpha: 1)
-                self.titleLabel2.textColor = self.isItemSelected ? .white : UIColor(white: 0.45, alpha: 1)
+                self.iconView.tintColor = self.isItemSelected ? .white : self.restingColor
+                self.titleLabel2.textColor = self.isItemSelected ? .white : self.restingColor
             }
         }, completion: nil)
     }

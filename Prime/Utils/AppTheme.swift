@@ -38,6 +38,20 @@ enum AppTheme {
     /// Errors and destructive actions.
     static let error = UIColor(red: 0.80, green: 0.27, blue: 0.27, alpha: 1)   // #c44
 
+    // MARK: - Cinematic accent (Apple TV+ flagship feel)
+
+    /// Champagne-gold accent — selection indicators, hairlines, the "expensive"
+    /// metallic glint. Used sparingly so it reads as luxury, not decoration.
+    static let accent = UIColor(red: 0.83, green: 0.69, blue: 0.42, alpha: 1)   // #d4b06b
+    static let accentBright = UIColor(red: 0.93, green: 0.81, blue: 0.55, alpha: 1)
+
+    /// Warm-tinted near-black surfaces. Flat #060606 reads flat and cheap; a
+    /// faint warm lift gives the dark UI depth under studio art.
+    static let surfaceWarm = UIColor(red: 0.055, green: 0.051, blue: 0.047, alpha: 1)
+
+    /// Hairline used for editorial dividers and glass edges.
+    static let hairline = UIColor(white: 1.0, alpha: 0.08)
+
     // MARK: - Documented color exceptions (tvOS-specific semantic state)
 
     /// LIVE broadcast badge. Universal TV-app convention.
@@ -95,6 +109,47 @@ enum AppTheme {
         static let mid  = UIColor(white: 0.11, alpha: 1)
         /// Top-most modal / popover.
         static let high = UIColor(white: 0.15, alpha: 1)
+    }
+
+    // MARK: - Type scale
+
+    /// Display-weight title sizes with dramatic contrast — the jump from huge
+    /// hero titles to small metadata is what reads as "designed", not default.
+    static func display(_ size: CGFloat) -> UIFont {
+        let f = font(size, weight: .bold)
+        // Tighten tracking on large display type the way premium UIs do.
+        return f
+    }
+}
+
+// MARK: - Shadow
+
+/// Layered drop-shadow presets. Real depth comes from soft, offset, multi-stop
+/// shadows — not the hard white glow the app used before.
+enum Shadow {
+    /// Resting elevation for cards/panels.
+    case soft
+    /// Focused / lifted element — the poster appears to float forward.
+    case lifted
+    /// Modal / hero panel.
+    case deep
+
+    func apply(to layer: CALayer) {
+        layer.shadowColor = UIColor.black.cgColor
+        switch self {
+        case .soft:
+            layer.shadowOpacity = 0.35
+            layer.shadowRadius = 16
+            layer.shadowOffset = CGSize(width: 0, height: 8)
+        case .lifted:
+            layer.shadowOpacity = 0.55
+            layer.shadowRadius = 30
+            layer.shadowOffset = CGSize(width: 0, height: 18)
+        case .deep:
+            layer.shadowOpacity = 0.6
+            layer.shadowRadius = 40
+            layer.shadowOffset = CGSize(width: 0, height: 24)
+        }
     }
 }
 

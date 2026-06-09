@@ -40,6 +40,7 @@ final class RootViewController: UIViewController {
         view.backgroundColor = AppTheme.background
         observeBackgroundTheme { [weak self] color in self?.view.backgroundColor = color }
         AmbientBackground.shared.install(in: view)
+        setupGrain()
         setupSidebar()
         setupSeparator()
         setupContentContainer()
@@ -51,6 +52,17 @@ final class RootViewController: UIViewController {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         AmbientBackground.shared.layout()
+        grainView.frame = view.bounds
+    }
+
+    private let grainView = GrainView()
+
+    /// Film-grain overlay sits above the ambient glow but below all content, so
+    /// the whole app reads as graded film rather than flat black.
+    private func setupGrain() {
+        grainView.frame = view.bounds
+        grainView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(grainView)
     }
 
     // MARK: - Layout
