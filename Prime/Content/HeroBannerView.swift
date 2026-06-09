@@ -71,14 +71,15 @@ final class HeroBannerView: UIView {
         bottomGradient.locations = [0.0, 0.45, 0.74, 1.0]
         cardView.layer.addSublayer(bottomGradient)
 
-        // Left-side scrim — guarantees the title/metadata column stays legible
-        // over any backdrop (the cinematic "text always reads" treatment).
+        // Left-side scrim — keeps the title/metadata column legible over any
+        // backdrop (the cinematic "text always reads" treatment). Sits behind
+        // the text and clears by ~55% width so the artwork stays present.
         leftScrim.colors = [
-            UIColor(white: 0.01, alpha: 0.88).cgColor,
-            UIColor(white: 0.01, alpha: 0.38).cgColor,
+            UIColor(white: 0.01, alpha: 0.85).cgColor,
+            UIColor(white: 0.01, alpha: 0.35).cgColor,
             clear
         ]
-        leftScrim.locations = [0.0, 0.38, 0.72]
+        leftScrim.locations = [0.0, 0.3, 0.55]
         leftScrim.startPoint = CGPoint(x: 0, y: 0.5)
         leftScrim.endPoint = CGPoint(x: 1, y: 0.5)
         cardView.layer.addSublayer(leftScrim)

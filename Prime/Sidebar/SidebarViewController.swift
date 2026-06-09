@@ -77,13 +77,15 @@ final class SidebarViewController: UIViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        // The scrim deliberately extends ~220pt past the rail's trailing edge:
-        // the rail floats over full-bleed artwork, so its darkening has to
-        // dissolve into the content with no detectable boundary.
+        // The scrim hugs the rail: it reaches full transparency 32pt past the
+        // trailing edge — *before* the content column starts at x=120 — so it
+        // backs the rail icons without ever dimming hero text or row headers.
+        // (The sidebar floats above all content, so anything wider reads as a
+        // dark veil sitting on top of the page's text.)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         scrim.frame = CGRect(x: 0, y: 0,
-                             width: view.bounds.width + 220,
+                             width: view.bounds.width + 32,
                              height: view.bounds.height)
         CATransaction.commit()
     }
@@ -92,12 +94,12 @@ final class SidebarViewController: UIViewController {
 
     private func setupScrim() {
         scrim.colors = [
-            UIColor.black.withAlphaComponent(0.92).cgColor,
-            UIColor.black.withAlphaComponent(0.74).cgColor,
-            UIColor.black.withAlphaComponent(0.38).cgColor,
+            UIColor.black.withAlphaComponent(0.88).cgColor,
+            UIColor.black.withAlphaComponent(0.55).cgColor,
+            UIColor.black.withAlphaComponent(0.2).cgColor,
             UIColor.black.withAlphaComponent(0.0).cgColor
         ]
-        scrim.locations = [0.0, 0.34, 0.62, 1.0]
+        scrim.locations = [0.0, 0.5, 0.82, 1.0]
         scrim.startPoint = CGPoint(x: 0, y: 0.5)
         scrim.endPoint = CGPoint(x: 1, y: 0.5)
         view.layer.insertSublayer(scrim, at: 0)
