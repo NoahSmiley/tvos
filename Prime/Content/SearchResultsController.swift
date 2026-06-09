@@ -8,9 +8,10 @@ final class SearchResultsController: UIViewController, UICollectionViewDataSourc
 
     override init(nibName: String?, bundle: Bundle?) {
         let layout = UICollectionViewFlowLayout()
-        layout.itemSize = CGSize(width: 400, height: 600)
-        layout.minimumInteritemSpacing = 44
-        layout.minimumLineSpacing = 60
+        layout.itemSize = CGSize(width: Layout.posterSize.width,
+                                 height: Layout.posterSize.height + 46)
+        layout.minimumInteritemSpacing = Layout.cardSpacing
+        layout.minimumLineSpacing = 48
         layout.sectionInset = UIEdgeInsets(top: 24, left: 48, bottom: 48, right: 48)
         collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
         super.init(nibName: nibName, bundle: bundle)

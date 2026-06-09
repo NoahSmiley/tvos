@@ -19,9 +19,9 @@ final class SkeletonGridView: UIView {
 
             for _ in 0..<columns {
                 let shimmer = ShimmerView()
-                shimmer.layer.cornerRadius = 12
+                shimmer.layer.cornerRadius = Layout.cornerRadius
                 shimmer.translatesAutoresizingMaskIntoConstraints = false
-                shimmer.heightAnchor.constraint(equalToConstant: 510).isActive = true
+                shimmer.heightAnchor.constraint(equalToConstant: Layout.posterSize.height).isActive = true
                 row.addArrangedSubview(shimmer)
             }
             grid.addArrangedSubview(row)

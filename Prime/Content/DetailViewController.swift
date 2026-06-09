@@ -185,19 +185,20 @@ final class DetailViewController: UIViewController {
             backdropImageView.topAnchor.constraint(equalTo: view.topAnchor),
             backdropImageView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             backdropImageView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            backdropImageView.heightAnchor.constraint(equalTo: view.heightAnchor, multiplier: 0.75)
+            backdropImageView.heightAnchor.constraint(equalTo: view.heightAnchor, multiplier: 0.82)
         ])
 
         let bg = AppTheme.background.cgColor
         let clear = UIColor.clear.cgColor
 
-        bottomGradient.colors = [clear, UIColor(white: 0.04, alpha: 0.2).cgColor, bg]
-        bottomGradient.locations = [0.0, 0.7, 1.0]
+        bottomGradient.colors = [clear, UIColor(white: 0.03, alpha: 0.3).cgColor, bg]
+        bottomGradient.locations = [0.0, 0.66, 1.0]
         backdropImageView.layer.addSublayer(bottomGradient)
 
-        leftGradient.colors = [UIColor.black.withAlphaComponent(0.15).cgColor, clear]
+        // Soft leading darkening so title/buttons always read over bright art.
+        leftGradient.colors = [UIColor.black.withAlphaComponent(0.45).cgColor, clear]
         leftGradient.startPoint = CGPoint(x: 0, y: 0.5)
-        leftGradient.endPoint = CGPoint(x: 0.1, y: 0.5)
+        leftGradient.endPoint = CGPoint(x: 1.0, y: 0.5)
         backdropImageView.layer.addSublayer(leftGradient)
 
         let backdropId = item.seriesId ?? item.id
@@ -263,7 +264,7 @@ final class DetailViewController: UIViewController {
     private func buildContent() {
         // Spacer to push content below backdrop
         let spacer = UIView()
-        spacer.heightAnchor.constraint(equalToConstant: 450).isActive = true
+        spacer.heightAnchor.constraint(equalToConstant: 460).isActive = true
         contentStack.addArrangedSubview(spacer)
 
         // Logo or title — scaleAspectFit but constrained so no empty space
@@ -271,32 +272,34 @@ final class DetailViewController: UIViewController {
         logoImageView.clipsToBounds = true
         logoImageView.isHidden = true
         NSLayoutConstraint.activate([
-            logoImageView.heightAnchor.constraint(equalToConstant: 120)
+            logoImageView.heightAnchor.constraint(equalToConstant: 150)
         ])
         contentStack.addArrangedSubview(logoImageView)
 
         titleLabel.text = item.seriesName ?? item.name
-        titleLabel.font = AppTheme.font(50, weight: .bold)
+        titleLabel.font = AppTheme.font(64, weight: .bold)
         titleLabel.textColor = .white
         titleLabel.numberOfLines = 2
         titleLabel.layer.shadowColor = UIColor.black.cgColor
-        titleLabel.layer.shadowRadius = 4
-        titleLabel.layer.shadowOpacity = 0.7
-        titleLabel.layer.shadowOffset = .zero
+        titleLabel.layer.shadowRadius = 10
+        titleLabel.layer.shadowOpacity = 0.6
+        titleLabel.layer.shadowOffset = CGSize(width: 0, height: 3)
         contentStack.addArrangedSubview(titleLabel)
 
-        // Meta row — compact
+        // Meta row — text facts stay quiet; certifications sit in hairline
+        // chips the way HBO badges them.
         let metaStack = UIStackView()
         metaStack.axis = .horizontal
-        metaStack.spacing = 14
+        metaStack.spacing = 16
         metaStack.alignment = .center
 
         if let year = item.productionYear { addMeta(to: metaStack, text: "\(year)") }
-        if let rating = item.officialRating { addMeta(to: metaStack, text: rating) }
-        if let mins = item.runtimeMinutes { addMeta(to: metaStack, text: "\(mins) min") }
+        if let rating = item.officialRating { metaStack.addArrangedSubview(Self.metaChip(rating)) }
+        if let badge = item.qualityBadge { metaStack.addArrangedSubview(Self.metaChip(badge)) }
+        if let mins = item.runtimeMinutes, mins > 0 { addMeta(to: metaStack, text: "\(mins) min") }
         if let score = item.communityRating {
             let s = UIStackView()
-            s.axis = .horizontal; s.spacing = 4; s.alignment = .center
+            s.axis = .horizontal; s.spacing = 5; s.alignment = .center
             let star = UIImageView(image: UIImage(systemName: "star.fill"))
             star.tintColor = AppTheme.ratingGold
             star.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 16)
@@ -314,10 +317,10 @@ final class DetailViewController: UIViewController {
 
         contentStack.addArrangedSubview(metaStack)
 
-        // Buttons — smaller
+        // Actions
         let buttonStack = UIStackView()
         buttonStack.axis = .horizontal
-        buttonStack.spacing = 14
+        buttonStack.spacing = 16
 
         updatePlayButtonTitle()
         playButton.addTarget(self, action: #selector(playTapped), for: .primaryActionTriggered)
@@ -328,12 +331,16 @@ final class DetailViewController: UIViewController {
 
         contentStack.addArrangedSubview(buttonStack)
 
-        // Synopsis — 3 lines max, cleaner
+        // Synopsis — measured line, never a wall of text
         if let overview = item.overview, !overview.isEmpty {
             let synopsisLabel = UILabel()
-            synopsisLabel.text = overview
-            synopsisLabel.font = AppTheme.font(24)
-            synopsisLabel.textColor = UIColor(white: 0.6, alpha: 1)
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineSpacing = 6
+            synopsisLabel.attributedText = NSAttributedString(string: overview, attributes: [
+                .font: AppTheme.font(23),
+                .foregroundColor: UIColor(white: 0.68, alpha: 1),
+                .paragraphStyle: paragraph
+            ])
             synopsisLabel.numberOfLines = 4
 
             let wrapper = UIView()
@@ -343,7 +350,7 @@ final class DetailViewController: UIViewController {
                 synopsisLabel.topAnchor.constraint(equalTo: wrapper.topAnchor),
                 synopsisLabel.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor),
                 synopsisLabel.bottomAnchor.constraint(equalTo: wrapper.bottomAnchor),
-                synopsisLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 800)
+                synopsisLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 900)
             ])
             contentStack.addArrangedSubview(wrapper)
         }
@@ -373,7 +380,7 @@ final class DetailViewController: UIViewController {
 
             // Set width based on actual aspect ratio so view fits tightly (no centering gap)
             let aspect = logo.size.width / logo.size.height
-            let targetWidth = min(120 * aspect, 450)
+            let targetWidth = min(150 * aspect, 560)
             self.logoImageView.widthAnchor.constraint(equalToConstant: targetWidth).isActive = true
         })
     }
@@ -382,8 +389,22 @@ final class DetailViewController: UIViewController {
         let l = UILabel()
         l.text = text
         l.font = AppTheme.font(21, weight: .medium)
-        l.textColor = UIColor(white: 0.55, alpha: 1)
+        l.textColor = UIColor(white: 0.62, alpha: 1)
         stack.addArrangedSubview(l)
+    }
+
+    /// Hairline-bordered certification chip ("TV-MA", "4K").
+    private static func metaChip(_ text: String) -> UIView {
+        let chip = PaddedLabel()
+        chip.text = text
+        chip.font = AppTheme.font(17, weight: .semibold)
+        chip.textColor = UIColor(white: 0.78, alpha: 1)
+        chip.textInsets = UIEdgeInsets(top: 3, left: 10, bottom: 3, right: 10)
+        chip.layer.borderWidth = 1
+        chip.layer.borderColor = UIColor(white: 1, alpha: 0.28).cgColor
+        chip.layer.cornerRadius = 5
+        chip.clipsToBounds = true
+        return chip
     }
 
     // MARK: - Cast (focusable cells so scrolling works)
@@ -392,17 +413,15 @@ final class DetailViewController: UIViewController {
         let wrapper = UIView()
 
         let title = UILabel()
-        title.text = "Cast & Crew"
-        title.font = AppTheme.font(28, weight: .semibold)
-        title.textColor = .white
+        title.attributedText = AppTheme.sectionHeader("Cast & Crew")
         title.translatesAutoresizingMaskIntoConstraints = false
         wrapper.addSubview(title)
 
         let layout = UICollectionViewFlowLayout()
         layout.scrollDirection = .horizontal
-        layout.itemSize = CGSize(width: 120, height: 160)
-        layout.minimumInteritemSpacing = 20
-        layout.minimumLineSpacing = 20
+        layout.itemSize = CGSize(width: 172, height: 248)
+        layout.minimumInteritemSpacing = 26
+        layout.minimumLineSpacing = 26
 
         let cv = UICollectionView(frame: .zero, collectionViewLayout: layout)
         cv.backgroundColor = .clear
@@ -417,11 +436,11 @@ final class DetailViewController: UIViewController {
         NSLayoutConstraint.activate([
             title.topAnchor.constraint(equalTo: wrapper.topAnchor),
             title.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor),
-            cv.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 16),
+            cv.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 20),
             cv.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor),
             cv.trailingAnchor.constraint(equalTo: wrapper.trailingAnchor),
             cv.bottomAnchor.constraint(equalTo: wrapper.bottomAnchor),
-            cv.heightAnchor.constraint(equalToConstant: 180)
+            cv.heightAnchor.constraint(equalToConstant: 270)
         ])
 
         castCollectionView = cv
@@ -517,9 +536,7 @@ final class DetailViewController: UIViewController {
         let wrapper = UIView()
 
         let label = UILabel()
-        label.text = "Seasons"
-        label.font = AppTheme.font(28, weight: .semibold)
-        label.textColor = .white
+        label.attributedText = AppTheme.sectionHeader("Seasons")
         label.translatesAutoresizingMaskIntoConstraints = false
         wrapper.addSubview(label)
 
@@ -596,9 +613,7 @@ final class DetailViewController: UIViewController {
         wrapper.translatesAutoresizingMaskIntoConstraints = false
 
         let label = UILabel()
-        label.text = "Episodes"
-        label.font = AppTheme.font(28, weight: .semibold)
-        label.textColor = .white
+        label.attributedText = AppTheme.sectionHeader("Episodes")
         label.translatesAutoresizingMaskIntoConstraints = false
         wrapper.addSubview(label)
 

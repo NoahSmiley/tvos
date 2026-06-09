@@ -22,8 +22,8 @@ final class EpisodeRowView: UIView {
 
     private var loadTask: Task<Void, Never>?
 
-    private let thumbWidth: CGFloat = 300
-    private let thumbHeight: CGFloat = 169
+    private let thumbWidth: CGFloat = 320
+    private let thumbHeight: CGFloat = 180
 
     init(episode: JellyfinItem) {
         self.episode = episode
@@ -38,14 +38,16 @@ final class EpisodeRowView: UIView {
 
     private func setupViews() {
         bgView.backgroundColor = .clear
-        bgView.layer.cornerRadius = 12
+        bgView.layer.cornerRadius = 14
+        bgView.layer.cornerCurve = .continuous
         bgView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(bgView)
 
         // Thumbnail
         thumbImageView.contentMode = .scaleAspectFill
         thumbImageView.clipsToBounds = true
-        thumbImageView.layer.cornerRadius = 8
+        thumbImageView.layer.cornerRadius = 10
+        thumbImageView.layer.cornerCurve = .continuous
         thumbImageView.backgroundColor = UIColor(white: 0.12, alpha: 1)
         thumbImageView.translatesAutoresizingMaskIntoConstraints = false
         bgView.addSubview(thumbImageView)
@@ -77,21 +79,23 @@ final class EpisodeRowView: UIView {
         watchedBadge.translatesAutoresizingMaskIntoConstraints = false
         thumbImageView.addSubview(watchedBadge)
 
-        // Episode badge (white pill with "E#")
-        badgeContainer.backgroundColor = UIColor.white.withAlphaComponent(0.9)
+        // Episode badge — quiet glass chip ("E1"), not a loud white block
+        badgeContainer.backgroundColor = UIColor.white.withAlphaComponent(0.12)
         badgeContainer.layer.cornerRadius = 6
+        badgeContainer.layer.borderWidth = 1
+        badgeContainer.layer.borderColor = AppTheme.hairline.cgColor
         badgeContainer.translatesAutoresizingMaskIntoConstraints = false
         badgeContainer.setContentHuggingPriority(.required, for: .horizontal)
         badgeContainer.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-        badgeLabel.font = AppTheme.font(20, weight: .bold)
-        badgeLabel.textColor = .black
+        badgeLabel.font = AppTheme.font(19, weight: .semibold)
+        badgeLabel.textColor = UIColor(white: 0.92, alpha: 1)
         badgeLabel.translatesAutoresizingMaskIntoConstraints = false
         badgeLabel.setContentHuggingPriority(.required, for: .horizontal)
         badgeContainer.addSubview(badgeLabel)
 
         // Title
-        epTitleLabel.font = AppTheme.font(27, weight: .semibold)
+        epTitleLabel.font = AppTheme.font(26, weight: .semibold)
         epTitleLabel.textColor = .white
         epTitleLabel.numberOfLines = 1
         epTitleLabel.lineBreakMode = .byTruncatingTail
@@ -100,7 +104,7 @@ final class EpisodeRowView: UIView {
 
         // Duration
         durationLabel.font = AppTheme.font(20)
-        durationLabel.textColor = UIColor(white: 0.45, alpha: 1)
+        durationLabel.textColor = UIColor(white: 0.5, alpha: 1)
         durationLabel.setContentHuggingPriority(.required, for: .horizontal)
         durationLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
 
@@ -222,11 +226,13 @@ final class EpisodeRowView: UIView {
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         coordinator.addCoordinatedAnimations({
             if self.isFocused {
-                self.bgView.backgroundColor = UIColor.white.withAlphaComponent(0.12)
-                self.transform = CGAffineTransform(scaleX: 1.02, y: 1.02)
+                self.bgView.backgroundColor = AppTheme.Elevation.low
+                self.transform = CGAffineTransform(scaleX: 1.015, y: 1.015)
+                Shadow.soft.apply(to: self.bgView.layer)
             } else {
                 self.bgView.backgroundColor = .clear
                 self.transform = .identity
+                self.bgView.layer.shadowOpacity = 0
             }
         }, completion: nil)
     }

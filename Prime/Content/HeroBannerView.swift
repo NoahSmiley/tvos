@@ -12,6 +12,7 @@ final class HeroBannerView: UIView {
     private let logoImageView = UIImageView()
     private let titleLabel = UILabel()
     private let metaLabel = UILabel()
+    private let overviewLabel = UILabel()
     private let watchButton = FocusableButton()
     private let dotsStack = UIStackView()
 
@@ -27,7 +28,6 @@ final class HeroBannerView: UIView {
         heightConstraint.constant = height
     }
 
-    // Card width drives height via 16:9 aspect ratio
     private let bgColor = AppTheme.background
 
     override init(frame: CGRect) {
@@ -44,8 +44,6 @@ final class HeroBannerView: UIView {
     // MARK: - Setup
 
     private func setupViews() {
-        // Card container with rounded corners
-        cardView.layer.cornerRadius = 0
         cardView.clipsToBounds = true
         cardView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(cardView)
@@ -62,21 +60,21 @@ final class HeroBannerView: UIView {
         let clear = UIColor.clear.cgColor
         bottomGradient.colors = [
             clear,
-            UIColor(white: 0.02, alpha: 0.4).cgColor,
-            UIColor(white: 0.02, alpha: 0.85).cgColor,
+            UIColor(white: 0.02, alpha: 0.35).cgColor,
+            UIColor(white: 0.02, alpha: 0.82).cgColor,
             bg
         ]
-        bottomGradient.locations = [0.0, 0.5, 0.78, 1.0]
+        bottomGradient.locations = [0.0, 0.52, 0.78, 1.0]
         imageView.layer.addSublayer(bottomGradient)
 
         // Left-side scrim — guarantees the title/metadata column stays legible
         // over any backdrop (the cinematic "text always reads" treatment).
         leftScrim.colors = [
-            UIColor(white: 0.02, alpha: 0.85).cgColor,
-            UIColor(white: 0.02, alpha: 0.35).cgColor,
+            UIColor(white: 0.01, alpha: 0.88).cgColor,
+            UIColor(white: 0.01, alpha: 0.38).cgColor,
             clear
         ]
-        leftScrim.locations = [0.0, 0.35, 0.7]
+        leftScrim.locations = [0.0, 0.38, 0.72]
         leftScrim.startPoint = CGPoint(x: 0, y: 0.5)
         leftScrim.endPoint = CGPoint(x: 1, y: 0.5)
         imageView.layer.addSublayer(leftScrim)
@@ -87,23 +85,33 @@ final class HeroBannerView: UIView {
         logoImageView.translatesAutoresizingMaskIntoConstraints = false
         cardView.addSubview(logoImageView)
 
-        // Fallback title
-        titleLabel.font = AppTheme.font(66, weight: .bold)
+        // Fallback title — large display type with tight tracking
+        titleLabel.font = AppTheme.font(76, weight: .bold)
         titleLabel.textColor = .white
         titleLabel.numberOfLines = 2
         titleLabel.isHidden = true
         titleLabel.layer.shadowColor = UIColor.black.cgColor
-        titleLabel.layer.shadowRadius = 12
+        titleLabel.layer.shadowRadius = 14
         titleLabel.layer.shadowOpacity = 0.6
         titleLabel.layer.shadowOffset = CGSize(width: 0, height: 4)
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         cardView.addSubview(titleLabel)
 
-        // Metadata line (year · rating · genres) — small caps feel, gold accent
-        metaLabel.font = AppTheme.font(21, weight: .semibold)
-        metaLabel.textColor = UIColor(white: 0.85, alpha: 1)
+        // Metadata line — small-caps editorial voice
         metaLabel.translatesAutoresizingMaskIntoConstraints = false
         cardView.addSubview(metaLabel)
+
+        // Two-line synopsis — gives the billboard an editorial weight; without
+        // it the hero is just a wallpaper with a button.
+        overviewLabel.font = AppTheme.font(23)
+        overviewLabel.textColor = UIColor(white: 0.78, alpha: 1)
+        overviewLabel.numberOfLines = 2
+        overviewLabel.layer.shadowColor = UIColor.black.cgColor
+        overviewLabel.layer.shadowRadius = 8
+        overviewLabel.layer.shadowOpacity = 0.5
+        overviewLabel.layer.shadowOffset = CGSize(width: 0, height: 2)
+        overviewLabel.translatesAutoresizingMaskIntoConstraints = false
+        cardView.addSubview(overviewLabel)
 
         // Watch Now button — FocusableButton for the strong, consistent focus
         // treatment used across the app.
@@ -112,17 +120,19 @@ final class HeroBannerView: UIView {
         watchButton.translatesAutoresizingMaskIntoConstraints = false
         cardView.addSubview(watchButton)
 
-        // Page dots
+        // Page indicators — thin bars, bottom-right
         dotsStack.axis = .horizontal
-        dotsStack.spacing = 6
+        dotsStack.spacing = 8
         dotsStack.alignment = .center
         dotsStack.translatesAutoresizingMaskIntoConstraints = false
         cardView.addSubview(dotsStack)
 
         heightConstraint = cardView.heightAnchor.constraint(equalToConstant: 620)
 
+        let lead = Layout.screenPadding
+
         NSLayoutConstraint.activate([
-            // Card — edge to edge, taller for a cinematic feel
+            // Card — edge to edge, full-bleed under the floating rail
             cardView.topAnchor.constraint(equalTo: topAnchor),
             cardView.leadingAnchor.constraint(equalTo: leadingAnchor),
             cardView.trailingAnchor.constraint(equalTo: trailingAnchor),
@@ -136,36 +146,44 @@ final class HeroBannerView: UIView {
             imageView.heightAnchor.constraint(equalTo: cardView.widthAnchor, multiplier: 9.0 / 16.0),
 
             // Logo
-            logoImageView.leadingAnchor.constraint(equalTo: cardView.leadingAnchor, constant: Layout.gutter),
-            logoImageView.bottomAnchor.constraint(equalTo: metaLabel.topAnchor, constant: -22),
-            logoImageView.widthAnchor.constraint(lessThanOrEqualToConstant: 440),
-            logoImageView.heightAnchor.constraint(lessThanOrEqualToConstant: 150),
+            logoImageView.leadingAnchor.constraint(equalTo: cardView.leadingAnchor, constant: lead),
+            logoImageView.bottomAnchor.constraint(equalTo: metaLabel.topAnchor, constant: -24),
+            logoImageView.widthAnchor.constraint(lessThanOrEqualToConstant: 460),
+            logoImageView.heightAnchor.constraint(lessThanOrEqualToConstant: 160),
 
             // Fallback title
-            titleLabel.leadingAnchor.constraint(equalTo: cardView.leadingAnchor, constant: Layout.gutter),
-            titleLabel.bottomAnchor.constraint(equalTo: metaLabel.topAnchor, constant: -16),
+            titleLabel.leadingAnchor.constraint(equalTo: cardView.leadingAnchor, constant: lead),
+            titleLabel.bottomAnchor.constraint(equalTo: metaLabel.topAnchor, constant: -18),
             titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: cardView.trailingAnchor, constant: -300),
 
             // Metadata line
-            metaLabel.leadingAnchor.constraint(equalTo: cardView.leadingAnchor, constant: Layout.gutter),
-            metaLabel.bottomAnchor.constraint(equalTo: watchButton.topAnchor, constant: -18),
+            metaLabel.leadingAnchor.constraint(equalTo: cardView.leadingAnchor, constant: lead),
+            metaLabel.bottomAnchor.constraint(equalTo: overviewLabel.topAnchor, constant: -14),
+
+            // Synopsis
+            overviewLabel.leadingAnchor.constraint(equalTo: cardView.leadingAnchor, constant: lead),
+            overviewLabel.bottomAnchor.constraint(equalTo: watchButton.topAnchor, constant: -28),
+            overviewLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 860),
 
             // Watch button — sits in the lower third, well clear of the card's
             // bottom edge so the lower ~160pt stays pure fade for the first
             // content row to overlap into.
-            watchButton.leadingAnchor.constraint(equalTo: cardView.leadingAnchor, constant: Layout.gutter),
+            watchButton.leadingAnchor.constraint(equalTo: cardView.leadingAnchor, constant: lead),
             watchButton.bottomAnchor.constraint(equalTo: cardView.bottomAnchor, constant: -190),
 
-            // Page dots
-            dotsStack.trailingAnchor.constraint(equalTo: cardView.trailingAnchor, constant: -Layout.gutter),
+            // Page indicators
+            dotsStack.trailingAnchor.constraint(equalTo: cardView.trailingAnchor, constant: -Layout.trailingPadding),
             dotsStack.centerYAnchor.constraint(equalTo: watchButton.centerYAnchor)
         ])
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         bottomGradient.frame = imageView.bounds
         leftScrim.frame = imageView.bounds
+        CATransaction.commit()
     }
 
     // MARK: - Data
@@ -222,6 +240,7 @@ final class HeroBannerView: UIView {
                     self.titleLabel.isHidden = false
                 }
                 self.metaLabel.attributedText = Self.metaText(for: item)
+                self.overviewLabel.text = item.overview
             }
 
             if animated {
@@ -231,31 +250,44 @@ final class HeroBannerView: UIView {
             } else {
                 applyChanges()
             }
+            self.startKenBurns()
         }
     }
 
-    /// Builds "2008 · TV-MA · Drama · Crime" with gold dot separators.
+    /// Slow push-in on the backdrop for the duration of the slide's dwell —
+    /// the billboard breathes instead of sitting frozen.
+    private func startKenBurns() {
+        imageView.layer.removeAnimation(forKey: "kenburns")
+        let zoom = CABasicAnimation(keyPath: "transform.scale")
+        zoom.fromValue = 1.0
+        zoom.toValue = 1.06
+        zoom.duration = 9.5
+        zoom.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        zoom.fillMode = .forwards
+        zoom.isRemovedOnCompletion = false
+        imageView.layer.add(zoom, forKey: "kenburns")
+    }
+
+    /// Builds "2008 · TV-MA · DRAMA" as a tracked small-caps editorial line.
     private static func metaText(for item: JellyfinItem) -> NSAttributedString {
         var parts: [String] = []
         if let year = item.productionYear { parts.append("\(year)") }
         if let rating = item.officialRating { parts.append(rating) }
         if let genres = item.genres?.prefix(2), !genres.isEmpty {
-            parts.append(genres.joined(separator: " · "))
+            parts.append(contentsOf: genres)
         }
         let result = NSMutableAttributedString()
         for (i, part) in parts.enumerated() {
             if i > 0 {
-                // Smaller, gold, slightly raised bullet — a refined separator,
-                // not same-size text dots.
-                result.append(NSAttributedString(string: "  •  ", attributes: [
-                    .foregroundColor: AppTheme.accent,
-                    .font: AppTheme.font(14, weight: .bold)
+                result.append(NSAttributedString(string: "  ·  ", attributes: [
+                    .foregroundColor: UIColor(white: 1, alpha: 0.35),
+                    .font: AppTheme.font(19, weight: .semibold)
                 ]))
             }
-            result.append(NSAttributedString(string: part, attributes: [
-                .foregroundColor: UIColor(white: 0.92, alpha: 1),
-                .font: AppTheme.font(22, weight: .semibold),
-                .kern: 0.3
+            result.append(NSAttributedString(string: part.uppercased(), attributes: [
+                .foregroundColor: UIColor(white: 0.85, alpha: 1),
+                .font: AppTheme.font(19, weight: .semibold),
+                .kern: 2.2
             ]))
         }
         return result
@@ -288,21 +320,21 @@ final class HeroBannerView: UIView {
         isHidden ? [] : [watchButton]
     }
 
-    // MARK: - Page Dots
+    // MARK: - Page Indicators
 
     private func buildDots() {
         dotsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
 
         for i in 0..<items.count {
             let dot = UIView()
-            dot.layer.cornerRadius = 2
+            dot.layer.cornerRadius = 1.5
             dot.translatesAutoresizingMaskIntoConstraints = false
             dot.backgroundColor = .white
-            dot.alpha = i == 0 ? 1.0 : 0.35
+            dot.alpha = i == 0 ? 1.0 : 0.3
 
-            let width: CGFloat = i == 0 ? 28 : 10
+            let width: CGFloat = i == 0 ? 26 : 9
             dot.widthAnchor.constraint(equalToConstant: width).isActive = true
-            dot.heightAnchor.constraint(equalToConstant: 4).isActive = true
+            dot.heightAnchor.constraint(equalToConstant: 3).isActive = true
 
             dotsStack.addArrangedSubview(dot)
         }
@@ -313,11 +345,11 @@ final class HeroBannerView: UIView {
             let isActive = i == currentIndex
 
             UIView.animate(withDuration: 0.3) {
-                dot.alpha = isActive ? 1.0 : 0.35
+                dot.alpha = isActive ? 1.0 : 0.3
             }
 
             for constraint in dot.constraints where constraint.firstAttribute == .width {
-                constraint.constant = isActive ? 28 : 10
+                constraint.constant = isActive ? 26 : 9
             }
         }
 

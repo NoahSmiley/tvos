@@ -24,7 +24,8 @@ final class ThumbnailCardCell: UICollectionViewCell {
 
         // Thumbnail container — only this gets the rounded corners and focus
         // shadow. Title sits underneath as plain text on the page background.
-        thumbContainer.layer.cornerRadius = 12
+        thumbContainer.layer.cornerRadius = Layout.cornerRadius
+        thumbContainer.layer.cornerCurve = .continuous
         thumbContainer.clipsToBounds = true
         thumbContainer.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(thumbContainer)
@@ -138,6 +139,7 @@ final class ThumbnailCardCell: UICollectionViewCell {
         loadTask?.cancel()
         thumbImageView.image = nil
         progressBar.isHidden = true
+        removeFocusParallax()
     }
 
     // MARK: - Focus
@@ -145,11 +147,8 @@ final class ThumbnailCardCell: UICollectionViewCell {
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         coordinator.addCoordinatedAnimations({
             if self.isFocused {
-                self.transform = CGAffineTransform(scaleX: 1.05, y: 1.05)
-                self.thumbContainer.layer.shadowColor = UIColor.white.cgColor
-                self.thumbContainer.layer.shadowOpacity = 0.25
-                self.thumbContainer.layer.shadowRadius = 16
-                self.thumbContainer.layer.shadowOffset = .zero
+                self.transform = CGAffineTransform(scaleX: 1.07, y: 1.07)
+                Shadow.lifted.apply(to: self.thumbContainer.layer)
                 self.titleLabel.textColor = .white
             } else {
                 self.transform = .identity
@@ -157,5 +156,11 @@ final class ThumbnailCardCell: UICollectionViewCell {
                 self.titleLabel.textColor = UIColor(white: 0.85, alpha: 1)
             }
         }, completion: nil)
+
+        if isFocused {
+            addFocusParallax(translation: 8, rotation: 0.016, specularIn: thumbContainer)
+        } else {
+            removeFocusParallax()
+        }
     }
 }

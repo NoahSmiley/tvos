@@ -40,8 +40,9 @@ final class AmbientBackground {
     func apply(_ color: UIColor) {
         guard installed else { return }
 
-        // Cap saturation/brightness so the tint stays atmospheric.
-        let tint = color.withAlphaComponent(0.22)
+        // Cap saturation/brightness so the tint stays atmospheric. Slightly
+        // stronger now that it's the only color in an otherwise-mono canvas.
+        let tint = color.withAlphaComponent(0.26)
 
         let colorAnim = CABasicAnimation(keyPath: "colors")
         colorAnim.fromValue = gradient.colors

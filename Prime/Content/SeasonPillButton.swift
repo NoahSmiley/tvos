@@ -11,18 +11,32 @@ final class SeasonPillButton: UIButton {
         // Modern configuration — contentEdgeInsets was deprecated in tvOS 15.
         var config = UIButton.Configuration.plain()
         config.title = season.name
-        config.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 24, bottom: 10, trailing: 24)
+        config.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 26, bottom: 10, trailing: 26)
         configuration = config
-        layer.cornerRadius = 22
+        layer.cornerCurve = .continuous
 
         setSelectedState(false)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        layer.cornerRadius = bounds.height / 2
+    }
+
+    private var isSelectedSeason = false
+
     func setSelectedState(_ selected: Bool) {
-        let weight: AppTheme.FontWeight = selected ? .bold : .medium
-        let fg: UIColor = selected ? .black : UIColor(white: 0.75, alpha: 1)
+        isSelectedSeason = selected
+        applyStyle()
+    }
+
+    /// Quiet hairline ghosts at rest; the chosen season is solid white. Focus
+    /// lights up whichever pill the engine is on.
+    private func applyStyle() {
+        let weight: AppTheme.FontWeight = isSelectedSeason ? .bold : .medium
+        let fg: UIColor = (isSelectedSeason || isFocused) ? .black : UIColor(white: 0.72, alpha: 1)
         configuration?.attributedTitle = AttributedString(
             season?.name ?? "",
             attributes: AttributeContainer([
@@ -30,23 +44,20 @@ final class SeasonPillButton: UIButton {
                 .foregroundColor: fg
             ])
         )
-        if selected {
+        if isSelectedSeason || isFocused {
             backgroundColor = .white
             layer.borderWidth = 0
         } else {
-            backgroundColor = UIColor.white.withAlphaComponent(0.15)
+            backgroundColor = .clear
             layer.borderWidth = 1
-            layer.borderColor = UIColor.white.withAlphaComponent(0.25).cgColor
+            layer.borderColor = UIColor.white.withAlphaComponent(0.22).cgColor
         }
     }
 
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         coordinator.addCoordinatedAnimations({
-            if self.isFocused {
-                self.transform = CGAffineTransform(scaleX: 1.08, y: 1.08)
-            } else {
-                self.transform = .identity
-            }
+            self.transform = self.isFocused ? CGAffineTransform(scaleX: 1.07, y: 1.07) : .identity
+            self.applyStyle()
         }, completion: nil)
     }
 }

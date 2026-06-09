@@ -12,37 +12,38 @@ final class MediaRowView: UIView {
     private static let posterCellId = "PosterCell"
     private static let thumbCellId = "ThumbCell"
 
-    init(title: String, style: MediaRowStyle = .poster) {
+    /// `inset` is the full-bleed leading margin — the row spans the entire
+    /// screen and cards scroll out the right edge, but content begins past the
+    /// floating nav rail.
+    init(title: String, style: MediaRowStyle = .poster, inset: CGFloat = Layout.screenPadding) {
         self.style = style
 
         let layout = UICollectionViewFlowLayout()
         layout.scrollDirection = .horizontal
-        // Generous gutters — negative space reads as expensive.
-        layout.minimumInteritemSpacing = 56
-        layout.minimumLineSpacing = 56
+        layout.minimumInteritemSpacing = Layout.cardSpacing
+        layout.minimumLineSpacing = Layout.cardSpacing
 
         switch style {
         case .poster:
-            layout.itemSize = CGSize(width: 440, height: 660)
+            // Poster (2:3) + room for the focus-revealed title below.
+            layout.itemSize = CGSize(width: Layout.posterSize.width,
+                                     height: Layout.posterSize.height + 46)
         case .thumbnail:
-            layout.itemSize = CGSize(width: 540, height: 372)
+            // 16:9 thumb + two lines of metadata.
+            layout.itemSize = CGSize(width: Layout.thumbWidth,
+                                     height: Layout.thumbWidth * 9 / 16 + 72)
         }
 
         collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
 
         super.init(frame: .zero)
 
-        // Row headers: slightly tighter tracking + a touch softer than pure
-        // white reads as 'designed', the way Apple labels its shelves.
-        titleLabel.attributedText = NSAttributedString(string: title, attributes: [
-            .font: AppTheme.font(28, weight: .bold),
-            .foregroundColor: UIColor(white: 0.95, alpha: 1),
-            .kern: -0.3
-        ])
+        titleLabel.attributedText = AppTheme.sectionHeader(title)
 
         collectionView.backgroundColor = .clear
         collectionView.showsHorizontalScrollIndicator = false
         collectionView.clipsToBounds = false
+        collectionView.contentInset = UIEdgeInsets(top: 0, left: inset, bottom: 0, right: Layout.trailingPadding)
         collectionView.register(MediaCardCell.self, forCellWithReuseIdentifier: Self.posterCellId)
         collectionView.register(ThumbnailCardCell.self, forCellWithReuseIdentifier: Self.thumbCellId)
         collectionView.dataSource = self
@@ -54,13 +55,14 @@ final class MediaRowView: UIView {
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         collectionView.translatesAutoresizingMaskIntoConstraints = false
 
-        let rowHeight: CGFloat = style == .poster ? 700 : 400
+        // Headroom above the cards so the focus scale-up never clips.
+        let rowHeight: CGFloat = layout.itemSize.height + 30
 
         NSLayoutConstraint.activate([
             titleLabel.topAnchor.constraint(equalTo: topAnchor),
-            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor),
+            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: inset),
 
-            collectionView.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 20),
+            collectionView.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 22),
             collectionView.leadingAnchor.constraint(equalTo: leadingAnchor),
             collectionView.trailingAnchor.constraint(equalTo: trailingAnchor),
             collectionView.bottomAnchor.constraint(equalTo: bottomAnchor),

@@ -1,9 +1,17 @@
 import UIKit
 
+/// Capsule action button. Resting state is translucent dark glass over the
+/// artwork; focus turns it solid white with black content — the native tvOS
+/// "lights up" behavior every premium app shares. `isPrimary` only biases the
+/// resting brightness so the primary action reads first in a button row.
 final class FocusableButton: UIButton {
 
     private var isPrimary = false
-    private var normalBg: UIColor = .clear
+    private let blurView = UIVisualEffectView(effect: UIBlurEffect(style: .dark))
+
+    private var restingBg: UIColor {
+        UIColor.white.withAlphaComponent(isPrimary ? 0.18 : 0.10)
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -14,49 +22,59 @@ final class FocusableButton: UIButton {
     func style(title: String, icon: String, isPrimary: Bool) {
         self.isPrimary = isPrimary
 
-        // Modern UIButton.Configuration (contentEdgeInsets was deprecated in
-        // tvOS 15 and silently ignored under a configuration).
         var config = UIButton.Configuration.plain()
-        config.title = " \(title)"
+        config.title = title
         config.image = UIImage(systemName: icon,
                                withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold))
-        config.imagePadding = 6
-        config.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 30, bottom: 14, trailing: 30)
-        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attr in
-            var attr = attr
-            attr.font = AppTheme.font(22, weight: .semibold)
-            return attr
-        }
+        config.imagePadding = 12
+        config.contentInsets = NSDirectionalEdgeInsets(top: 16, leading: 34, bottom: 16, trailing: 34)
         configuration = config
 
-        if isPrimary {
-            normalBg = .white
-            tintColor = .black
-            setTitleColor(.black, for: .normal)
-        } else {
-            normalBg = UIColor.white.withAlphaComponent(0.15)
-            tintColor = .white
-            setTitleColor(.white, for: .normal)
+        configurationUpdateHandler = { button in
+            guard var config = button.configuration else { return }
+            let fg: UIColor = button.isFocused ? .black : .white
+            config.baseForegroundColor = fg
+            config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attr in
+                var attr = attr
+                attr.font = AppTheme.font(22, weight: .semibold)
+                attr.foregroundColor = fg
+                return attr
+            }
+            button.configuration = config
         }
-        backgroundColor = normalBg
-        layer.cornerRadius = 14
+
+        // Glass backing so the resting button picks up the artwork behind it.
+        blurView.isUserInteractionEnabled = false
+        insertSubview(blurView, at: 0)
+
+        layer.cornerCurve = .continuous
+        layer.borderWidth = 1
+        layer.borderColor = AppTheme.hairline.cgColor
+        clipsToBounds = true
+        backgroundColor = restingBg
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        blurView.frame = bounds
+        layer.cornerRadius = bounds.height / 2
     }
 
     override var canBecomeFocused: Bool { true }
 
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
+        setNeedsUpdateConfiguration()
         coordinator.addCoordinatedAnimations({
             if self.isFocused {
-                self.transform = CGAffineTransform(scaleX: 1.08, y: 1.08)
-                self.backgroundColor = self.isPrimary ? .white : UIColor.white.withAlphaComponent(0.3)
-                self.layer.shadowColor = UIColor.white.cgColor
-                self.layer.shadowOpacity = 0.3
-                self.layer.shadowRadius = 10
-                self.layer.shadowOffset = .zero
+                self.transform = CGAffineTransform(scaleX: 1.06, y: 1.06)
+                self.backgroundColor = .white
+                self.blurView.alpha = 0
+                self.layer.borderColor = UIColor.clear.cgColor
             } else {
                 self.transform = .identity
-                self.backgroundColor = self.normalBg
-                self.layer.shadowOpacity = 0
+                self.backgroundColor = self.restingBg
+                self.blurView.alpha = 1
+                self.layer.borderColor = AppTheme.hairline.cgColor
             }
         }, completion: nil)
     }

@@ -33,6 +33,7 @@ final class MediaCardCell: UICollectionViewCell {
         contentView.clipsToBounds = false
 
         posterContainer.layer.cornerRadius = Layout.cornerRadius
+        posterContainer.layer.cornerCurve = .continuous
         posterContainer.clipsToBounds = true
         posterContainer.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(posterContainer)
@@ -54,11 +55,13 @@ final class MediaCardCell: UICollectionViewCell {
         progressFill.translatesAutoresizingMaskIntoConstraints = false
         progressBar.addSubview(progressFill)
 
-        // Quality badge (4K / HD)
+        // Quality badge (4K / HD) — dark glass chip with a hairline edge
         badgeLabel.font = AppTheme.font(15, weight: .bold)
-        badgeLabel.textColor = .white
-        badgeLabel.backgroundColor = UIColor.black.withAlphaComponent(0.55)
+        badgeLabel.textColor = UIColor(white: 1, alpha: 0.92)
+        badgeLabel.backgroundColor = UIColor.black.withAlphaComponent(0.6)
         badgeLabel.layer.cornerRadius = 6
+        badgeLabel.layer.borderWidth = 1
+        badgeLabel.layer.borderColor = AppTheme.hairline.cgColor
         badgeLabel.clipsToBounds = true
         badgeLabel.textInsets = UIEdgeInsets(top: 3, left: 8, bottom: 3, right: 8)
         badgeLabel.isHidden = true
@@ -80,6 +83,9 @@ final class MediaCardCell: UICollectionViewCell {
             posterContainer.topAnchor.constraint(equalTo: contentView.topAnchor),
             posterContainer.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
             posterContainer.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            // Movie-poster 2:3 — explicit so the cell never relies on the
+            // focus-title's inequality to resolve its height.
+            posterContainer.heightAnchor.constraint(equalTo: posterContainer.widthAnchor, multiplier: 1.5),
 
             posterImageView.topAnchor.constraint(equalTo: posterContainer.topAnchor),
             posterImageView.leadingAnchor.constraint(equalTo: posterContainer.leadingAnchor),
@@ -166,6 +172,7 @@ final class MediaCardCell: UICollectionViewCell {
         titleLabel.alpha = 0
         titleLabel.text = nil
         currentItem = nil
+        removeFocusParallax()
     }
 
     // MARK: - Long Press → Poster Picker
@@ -206,26 +213,30 @@ final class MediaCardCell: UICollectionViewCell {
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         coordinator.addCoordinatedAnimations({
             if self.isFocused {
-                // Lift + scale with a deep layered shadow; a thin gold edge
-                // glints around the poster the way premium UIs ring focus.
-                self.transform = CGAffineTransform(scaleX: 1.1, y: 1.1)
+                // Float forward with a deep layered shadow. No colored ring —
+                // the scale, shadow, tilt and sheen carry the focus state the
+                // way the native top-shelf treatment does.
+                self.transform = CGAffineTransform(scaleX: 1.12, y: 1.12)
                 Shadow.lifted.apply(to: self.posterContainer.layer)
-                self.posterContainer.layer.borderWidth = 2
-                self.posterContainer.layer.borderColor = AppTheme.accent.withAlphaComponent(0.9).cgColor
                 self.titleLabel.alpha = 1
                 self.titleLabel.textColor = .white
             } else {
                 self.transform = .identity
                 self.posterContainer.layer.shadowOpacity = 0
-                self.posterContainer.layer.borderWidth = 0
                 self.titleLabel.alpha = 0
                 self.titleLabel.textColor = AppTheme.text
             }
         }, completion: nil)
 
-        // Bleed the focused poster's color into the app background.
-        if isFocused, let color = ambientColor {
-            AmbientBackground.shared.apply(color)
+        if isFocused {
+            // Remote-driven tilt + specular sweep across the art.
+            addFocusParallax(translation: 8, rotation: 0.018, specularIn: posterContainer)
+            // Bleed the focused poster's color into the app background.
+            if let color = ambientColor {
+                AmbientBackground.shared.apply(color)
+            }
+        } else {
+            removeFocusParallax()
         }
     }
 }

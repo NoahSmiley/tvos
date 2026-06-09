@@ -4,7 +4,9 @@ final class RootViewController: UIViewController {
 
     let sidebarVC = SidebarViewController()
     private let contentContainerView = UIView()
-    private let separatorView = UIView()
+    /// Dims the full-bleed content while the nav rail is expanded — content
+    /// never reflows (the cheap tell); it recedes behind the rail instead.
+    private let contentDimView = UIView()
 
     private var sidebarWidthConstraint: NSLayoutConstraint!
     private let expandedWidth: CGFloat = 400
@@ -39,13 +41,13 @@ final class RootViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = AppTheme.background
         observeBackgroundTheme { [weak self] color in self?.view.backgroundColor = color }
-        setupAurora()
-        // Artwork-color bleed sits on top of the aurora wash (so a focused
+        setupBackdrop()
+        // Artwork-color bleed sits on top of the dark canvas (so a focused
         // poster tints the corner) but still behind all chrome/content.
-        AmbientBackground.shared.install(in: aurora)
-        setupSidebar()
-        setupSeparator()
+        AmbientBackground.shared.install(in: backdrop)
         setupContentContainer()
+        setupContentDim()
+        setupSidebar()
         setupFocusGuides()
         sidebarVC.delegate = self
         navigateTo(.home)
@@ -53,21 +55,52 @@ final class RootViewController: UIViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        aurora.frame = view.bounds
+        backdrop.frame = view.bounds
         AmbientBackground.shared.layout()
     }
 
-    private let aurora = AuroraBackground()
+    private let backdrop = CinematicBackdrop()
 
-    /// Aurora mesh-gradient wash at the very back, behind the artwork glow and
-    /// all content, so color is felt without muddying the foreground.
-    private func setupAurora() {
-        aurora.frame = view.bounds
-        aurora.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.addSubview(aurora)
+    /// Cinematic near-black canvas at the very back, behind the artwork glow
+    /// and all content.
+    private func setupBackdrop() {
+        backdrop.frame = view.bounds
+        backdrop.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(backdrop)
     }
 
     // MARK: - Layout
+
+    /// Content is full-bleed — it owns the entire screen, edge to edge, and
+    /// the nav rail floats *over* it. Premium TV apps never box their artwork
+    /// into a column beside the nav.
+    private func setupContentContainer() {
+        view.addSubview(contentContainerView)
+        contentContainerView.translatesAutoresizingMaskIntoConstraints = false
+
+        NSLayoutConstraint.activate([
+            contentContainerView.topAnchor.constraint(equalTo: view.topAnchor),
+            contentContainerView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            contentContainerView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            contentContainerView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
+    }
+
+    private func setupContentDim() {
+        contentDimView.backgroundColor = .black
+        // Boots dimmed — the sidebar starts expanded with focus on Home.
+        contentDimView.alpha = 0.45
+        contentDimView.isUserInteractionEnabled = false
+        contentDimView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(contentDimView)
+
+        NSLayoutConstraint.activate([
+            contentDimView.topAnchor.constraint(equalTo: view.topAnchor),
+            contentDimView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            contentDimView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            contentDimView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
+    }
 
     private func setupSidebar() {
         addChild(sidebarVC)
@@ -82,30 +115,6 @@ final class RootViewController: UIViewController {
             sidebarVC.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             sidebarVC.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             sidebarWidthConstraint
-        ])
-    }
-
-    private func setupSeparator() {
-        separatorView.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(separatorView)
-
-        NSLayoutConstraint.activate([
-            separatorView.topAnchor.constraint(equalTo: view.topAnchor),
-            separatorView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            separatorView.leadingAnchor.constraint(equalTo: sidebarVC.view.trailingAnchor),
-            separatorView.widthAnchor.constraint(equalToConstant: 0)
-        ])
-    }
-
-    private func setupContentContainer() {
-        view.addSubview(contentContainerView)
-        contentContainerView.translatesAutoresizingMaskIntoConstraints = false
-
-        NSLayoutConstraint.activate([
-            contentContainerView.topAnchor.constraint(equalTo: view.topAnchor),
-            contentContainerView.leadingAnchor.constraint(equalTo: separatorView.trailingAnchor),
-            contentContainerView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            contentContainerView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
     }
 
@@ -149,6 +158,7 @@ final class RootViewController: UIViewController {
         UIView.animate(withDuration: Motion.standard, delay: 0,
                        usingSpringWithDamping: 0.85, initialSpringVelocity: 0.3,
                        options: [.curveEaseOut, .allowUserInteraction]) {
+            self.contentDimView.alpha = expanded ? 0.45 : 0
             self.view.layoutIfNeeded()
         }
     }

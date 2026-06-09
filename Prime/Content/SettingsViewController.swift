@@ -15,7 +15,7 @@ final class SettingsViewController: UIViewController {
     private func setupUI() {
         let titleLabel = UILabel()
         titleLabel.text = "Settings"
-        titleLabel.font = AppTheme.font(48, weight: .bold)
+        titleLabel.font = AppTheme.font(54, weight: .bold)
         titleLabel.textColor = .white
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(titleLabel)
@@ -26,10 +26,10 @@ final class SettingsViewController: UIViewController {
         view.addSubview(stackView)
 
         NSLayoutConstraint.activate([
-            titleLabel.topAnchor.constraint(equalTo: view.topAnchor, constant: 60),
-            titleLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 48),
+            titleLabel.topAnchor.constraint(equalTo: view.topAnchor, constant: 68),
+            titleLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Layout.screenPadding),
             stackView.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 40),
-            stackView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 48),
+            stackView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Layout.screenPadding),
             stackView.widthAnchor.constraint(equalToConstant: 700)
         ])
 

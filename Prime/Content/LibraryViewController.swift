@@ -16,10 +16,13 @@ final class LibraryViewController: UIViewController {
         self.libraryType = libraryType
 
         let layout = UICollectionViewFlowLayout()
-        layout.itemSize = CGSize(width: 400, height: 600)
-        layout.minimumInteritemSpacing = 44
-        layout.minimumLineSpacing = 60
-        layout.sectionInset = UIEdgeInsets(top: 0, left: 48, bottom: 60, right: 48)
+        // Matches the home-row poster card so the whole app shares one scale.
+        layout.itemSize = CGSize(width: Layout.posterSize.width,
+                                 height: Layout.posterSize.height + 46)
+        layout.minimumInteritemSpacing = Layout.cardSpacing
+        layout.minimumLineSpacing = 48
+        layout.sectionInset = UIEdgeInsets(top: 12, left: Layout.screenPadding,
+                                           bottom: 60, right: Layout.trailingPadding)
         collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
 
         super.init(nibName: nil, bundle: nil)
@@ -39,13 +42,13 @@ final class LibraryViewController: UIViewController {
     }
 
     private func showSkeleton() {
-        let grid = SkeletonGridView(columns: 4, rows: 2)
+        let grid = SkeletonGridView(columns: 5, rows: 2)
         grid.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(grid)
         NSLayoutConstraint.activate([
-            grid.topAnchor.constraint(equalTo: headerLabel.bottomAnchor, constant: 32),
-            grid.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 48),
-            grid.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -48)
+            grid.topAnchor.constraint(equalTo: headerLabel.bottomAnchor, constant: 44),
+            grid.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Layout.screenPadding),
+            grid.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -Layout.trailingPadding)
         ])
         skeletonGrid = grid
     }
@@ -62,14 +65,14 @@ final class LibraryViewController: UIViewController {
 
     private func setupHeader() {
         headerLabel.text = libraryType.title
-        headerLabel.font = AppTheme.font(48, weight: .bold)
+        headerLabel.font = AppTheme.font(54, weight: .bold)
         headerLabel.textColor = .white
         headerLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(headerLabel)
 
         NSLayoutConstraint.activate([
-            headerLabel.topAnchor.constraint(equalTo: view.topAnchor, constant: 60),
-            headerLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Layout.gutter)
+            headerLabel.topAnchor.constraint(equalTo: view.topAnchor, constant: 68),
+            headerLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Layout.screenPadding)
         ])
     }
 

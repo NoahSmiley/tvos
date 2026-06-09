@@ -102,18 +102,18 @@ final class HomeViewController: UIViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        // Immersive hero: ~68% of screen height. Driven here so it scales with
-        // resolution. The first row overlaps the hero's faded bottom edge so
-        // the page reads as one continuous cinematic surface.
+        // Immersive hero: ~72% of screen height, now truly edge-to-edge under
+        // the floating rail. The first row overlaps the hero's faded bottom
+        // edge so the page reads as one continuous cinematic surface.
         guard view.bounds.height > 0 else { return }
-        heroBanner.setHeight(view.bounds.height * 0.68)
+        heroBanner.setHeight(view.bounds.height * 0.72)
     }
 
     private func setupSkeletons() {
         let styles: [SkeletonRowView.SkeletonStyle] = [.poster, .poster, .thumbnail]
         for style in styles {
             let skeleton = SkeletonRowView(style: style)
-            let wrapper = paddedWrapper(skeleton)
+            let wrapper = paddedWrapper(skeleton, inset: Layout.screenPadding)
             contentStack.addArrangedSubview(wrapper)
             skeletonRows.append(wrapper)
         }
@@ -169,14 +169,16 @@ final class HomeViewController: UIViewController {
         liveTVWrapper = ltvWrapper
     }
 
-    private func paddedWrapper(_ child: UIView) -> UIView {
+    /// Rows are full-bleed and manage their own internal margins, so the
+    /// default inset is 0; skeletons (plain stacks) pass the screen padding.
+    private func paddedWrapper(_ child: UIView, inset: CGFloat = 0) -> UIView {
         let wrapper = UIView()
         wrapper.addSubview(child)
         child.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             child.topAnchor.constraint(equalTo: wrapper.topAnchor),
-            child.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: 32),
-            child.trailingAnchor.constraint(equalTo: wrapper.trailingAnchor, constant: -32),
+            child.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: inset),
+            child.trailingAnchor.constraint(equalTo: wrapper.trailingAnchor, constant: -inset),
             child.bottomAnchor.constraint(equalTo: wrapper.bottomAnchor)
         ])
         return wrapper
@@ -410,9 +412,7 @@ extension HomeViewController {
                 wrapper.subviews.forEach { $0.removeFromSuperview() }
 
                 let label = UILabel()
-                label.text = "Live TV"
-                label.font = AppTheme.font(32, weight: .bold)
-                label.textColor = .white
+                label.attributedText = AppTheme.sectionHeader("Live TV")
                 label.translatesAutoresizingMaskIntoConstraints = false
                 wrapper.addSubview(label)
 
@@ -439,9 +439,9 @@ extension HomeViewController {
 
                 NSLayoutConstraint.activate([
                     label.topAnchor.constraint(equalTo: wrapper.topAnchor),
-                    label.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: 32),
-                    scroll.topAnchor.constraint(equalTo: label.bottomAnchor, constant: 16),
-                    scroll.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: 32),
+                    label.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: Layout.screenPadding),
+                    scroll.topAnchor.constraint(equalTo: label.bottomAnchor, constant: 22),
+                    scroll.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: Layout.screenPadding),
                     scroll.trailingAnchor.constraint(equalTo: wrapper.trailingAnchor),
                     scroll.bottomAnchor.constraint(equalTo: wrapper.bottomAnchor),
                     scroll.heightAnchor.constraint(equalToConstant: 260),

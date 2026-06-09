@@ -6,14 +6,17 @@ final class SidebarMenuButton: UIButton {
 
     private let iconView = UIImageView()
     private let titleLabel2 = UILabel()
-    private let selectionBar = UIView()   // gold accent bar for the selected tab
     private var isItemSelected = false
 
     private var isCollapsed = false
     private var iconLeadingConstraint: NSLayoutConstraint!
     private var iconCenterXConstraint: NSLayoutConstraint!
+    /// Detached while collapsed — against a 40pt-wide button the hidden
+    /// label's required leading/trailing would otherwise force the solver to
+    /// crush the icon's (lower-priority) width to zero.
+    private var titleConstraints: [NSLayoutConstraint] = []
 
-    private let restingColor = UIColor(white: 0.64, alpha: 1)
+    private let restingColor = UIColor(white: 0.56, alpha: 1)
 
     init(destination: SidebarDestination) {
         self.destination = destination
@@ -28,7 +31,8 @@ final class SidebarMenuButton: UIButton {
 
     private func setupViews(destination: SidebarDestination) {
         backgroundColor = .clear
-        layer.cornerRadius = 14
+        layer.cornerRadius = 32   // capsule against the fixed 64pt height
+        layer.cornerCurve = .continuous
         clipsToBounds = false
 
         let config = UIImage.SymbolConfiguration(pointSize: 26, weight: .medium)
@@ -42,22 +46,8 @@ final class SidebarMenuButton: UIButton {
         titleLabel2.textColor = restingColor
         titleLabel2.translatesAutoresizingMaskIntoConstraints = false
 
-        // Gold selection bar — sits at the leading edge, fades in when selected.
-        selectionBar.backgroundColor = AppTheme.accent
-        selectionBar.layer.cornerRadius = 2
-        selectionBar.alpha = 0
-        selectionBar.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(selectionBar)
-
         addSubview(iconView)
         addSubview(titleLabel2)
-
-        NSLayoutConstraint.activate([
-            selectionBar.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
-            selectionBar.centerYAnchor.constraint(equalTo: centerYAnchor),
-            selectionBar.widthAnchor.constraint(equalToConstant: 4),
-            selectionBar.heightAnchor.constraint(equalToConstant: 28)
-        ])
 
         iconLeadingConstraint = iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20)
         iconCenterXConstraint = iconView.centerXAnchor.constraint(equalTo: centerXAnchor)
@@ -74,17 +64,20 @@ final class SidebarMenuButton: UIButton {
         let iconH = iconView.heightAnchor.constraint(equalToConstant: 36)
         iconH.priority = .defaultHigh
 
+        titleConstraints = [
+            titleLabel2.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 16),
+            titleLabel2.centerYAnchor.constraint(equalTo: centerYAnchor),
+            titleLabel2.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -16)
+        ]
+
         NSLayoutConstraint.activate([
             heightAnchor.constraint(equalToConstant: 64),
 
             iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
             iconW,
-            iconH,
-
-            titleLabel2.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 16),
-            titleLabel2.centerYAnchor.constraint(equalTo: centerYAnchor),
-            titleLabel2.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -16)
+            iconH
         ])
+        NSLayoutConstraint.activate(titleConstraints)
     }
 
     // MARK: - State
@@ -97,7 +90,6 @@ final class SidebarMenuButton: UIButton {
                 self.titleLabel2.textColor = selected ? .white : self.restingColor
                 self.backgroundColor = .clear
             }
-            self.selectionBar.alpha = (selected && !self.isCollapsed) ? 1 : 0
         }
 
         if animated {
@@ -112,7 +104,11 @@ final class SidebarMenuButton: UIButton {
         titleLabel2.alpha = expanded ? 1 : 0
         iconLeadingConstraint.isActive = expanded
         iconCenterXConstraint.isActive = !expanded
-        selectionBar.alpha = (expanded && isItemSelected) ? 1 : 0
+        if expanded {
+            NSLayoutConstraint.activate(titleConstraints)
+        } else {
+            NSLayoutConstraint.deactivate(titleConstraints)
+        }
         if !isFocused { backgroundColor = .clear }
     }
 
@@ -121,14 +117,18 @@ final class SidebarMenuButton: UIButton {
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         coordinator.addCoordinatedAnimations({
             if self.isFocused {
-                // Glass pill: a translucent gold-tinted highlight, gentle lift.
-                self.backgroundColor = AppTheme.accent.withAlphaComponent(0.18)
-                self.transform = CGAffineTransform(scaleX: 1.05, y: 1.05)
-                self.iconView.tintColor = AppTheme.accentBright
-                self.titleLabel2.textColor = .white
+                // Solid white capsule with black content — the Apple TV app's
+                // sidebar focus. Unambiguous, and expensive-looking because
+                // it's pure contrast, not tint.
+                self.backgroundColor = .white
+                self.transform = CGAffineTransform(scaleX: 1.04, y: 1.04)
+                self.iconView.tintColor = .black
+                self.titleLabel2.textColor = .black
+                Shadow.soft.apply(to: self.layer)
             } else {
                 self.backgroundColor = .clear
                 self.transform = .identity
+                self.layer.shadowOpacity = 0
                 self.iconView.tintColor = self.isItemSelected ? .white : self.restingColor
                 self.titleLabel2.textColor = self.isItemSelected ? .white : self.restingColor
             }

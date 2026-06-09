@@ -11,22 +11,22 @@ final class CastCell: UICollectionViewCell {
 
         imageView.contentMode = .scaleAspectFill
         imageView.clipsToBounds = true
-        imageView.layer.cornerRadius = 45
+        imageView.layer.cornerRadius = 70
         imageView.backgroundColor = UIColor(white: 0.12, alpha: 1)
         imageView.layer.borderColor = UIColor.white.withAlphaComponent(0.1).cgColor
         imageView.layer.borderWidth = 1.5
         imageView.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(imageView)
 
-        nameLabel.font = AppTheme.font(18, weight: .medium)
+        nameLabel.font = AppTheme.font(20, weight: .medium)
         nameLabel.textColor = .white
         nameLabel.textAlignment = .center
         nameLabel.numberOfLines = 2
         nameLabel.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(nameLabel)
 
-        roleLabel.font = AppTheme.font(15)
-        roleLabel.textColor = UIColor(white: 0.4, alpha: 1)
+        roleLabel.font = AppTheme.font(16)
+        roleLabel.textColor = UIColor(white: 0.45, alpha: 1)
         roleLabel.textAlignment = .center
         roleLabel.numberOfLines = 1
         roleLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -35,12 +35,12 @@ final class CastCell: UICollectionViewCell {
         NSLayoutConstraint.activate([
             imageView.topAnchor.constraint(equalTo: contentView.topAnchor),
             imageView.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
-            imageView.widthAnchor.constraint(equalToConstant: 90),
-            imageView.heightAnchor.constraint(equalToConstant: 90),
-            nameLabel.topAnchor.constraint(equalTo: imageView.bottomAnchor, constant: 6),
+            imageView.widthAnchor.constraint(equalToConstant: 140),
+            imageView.heightAnchor.constraint(equalToConstant: 140),
+            nameLabel.topAnchor.constraint(equalTo: imageView.bottomAnchor, constant: 12),
             nameLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
             nameLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            roleLabel.topAnchor.constraint(equalTo: nameLabel.bottomAnchor, constant: 1),
+            roleLabel.topAnchor.constraint(equalTo: nameLabel.bottomAnchor, constant: 3),
             roleLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
             roleLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor)
         ])
@@ -52,7 +52,7 @@ final class CastCell: UICollectionViewCell {
         nameLabel.text = name
         roleLabel.text = role
         loadTask?.cancel()
-        let url = JellyfinAPI.shared.imageURL(itemId: personId, imageType: "Primary", maxWidth: 200)
+        let url = JellyfinAPI.shared.imageURL(itemId: personId, imageType: "Primary", maxWidth: 400)
         loadTask = Task {
             let img = await ImageLoader.shared.loadImage(from: url)
             if !Task.isCancelled { imageView.image = img }

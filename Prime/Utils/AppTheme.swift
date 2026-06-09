@@ -38,19 +38,12 @@ enum AppTheme {
     /// Errors and destructive actions.
     static let error = UIColor(red: 0.80, green: 0.27, blue: 0.27, alpha: 1)   // #c44
 
-    // MARK: - Cinematic accent (Apple TV+ flagship feel)
-
-    /// Champagne-gold accent — selection indicators, hairlines, the "expensive"
-    /// metallic glint. Used sparingly so it reads as luxury, not decoration.
+    /// Brand glint — reserved for the wordmark dot and nothing else. The UI
+    /// chrome itself stays strictly monochrome; color comes from artwork.
     static let accent = UIColor(red: 0.83, green: 0.69, blue: 0.42, alpha: 1)   // #d4b06b
-    static let accentBright = UIColor(red: 0.93, green: 0.81, blue: 0.55, alpha: 1)
 
-    /// Warm-tinted near-black surfaces. Flat #060606 reads flat and cheap; a
-    /// faint warm lift gives the dark UI depth under studio art.
-    static let surfaceWarm = UIColor(red: 0.055, green: 0.051, blue: 0.047, alpha: 1)
-
-    /// Hairline used for editorial dividers and glass edges.
-    static let hairline = UIColor(white: 1.0, alpha: 0.08)
+    /// Hairline used for chip borders and glass edges.
+    static let hairline = UIColor(white: 1.0, alpha: 0.10)
 
     // MARK: - Documented color exceptions (tvOS-specific semantic state)
 
@@ -111,14 +104,13 @@ enum AppTheme {
         static let high = UIColor(white: 0.15, alpha: 1)
     }
 
-    // MARK: - Type scale
-
-    /// Display-weight title sizes with dramatic contrast — the jump from huge
-    /// hero titles to small metadata is what reads as "designed", not default.
-    static func display(_ size: CGFloat) -> UIFont {
-        let f = font(size, weight: .bold)
-        // Tighten tracking on large display type the way premium UIs do.
-        return f
+    /// Row / shelf header — one consistent voice across every screen.
+    static func sectionHeader(_ title: String) -> NSAttributedString {
+        NSAttributedString(string: title, attributes: [
+            .font: font(30, weight: .semibold),
+            .foregroundColor: UIColor(white: 0.93, alpha: 1),
+            .kern: 0.2
+        ])
     }
 }
 
@@ -142,13 +134,13 @@ enum Shadow {
             layer.shadowRadius = 16
             layer.shadowOffset = CGSize(width: 0, height: 8)
         case .lifted:
-            layer.shadowOpacity = 0.55
-            layer.shadowRadius = 30
-            layer.shadowOffset = CGSize(width: 0, height: 18)
-        case .deep:
             layer.shadowOpacity = 0.6
-            layer.shadowRadius = 40
-            layer.shadowOffset = CGSize(width: 0, height: 24)
+            layer.shadowRadius = 34
+            layer.shadowOffset = CGSize(width: 0, height: 20)
+        case .deep:
+            layer.shadowOpacity = 0.65
+            layer.shadowRadius = 44
+            layer.shadowOffset = CGSize(width: 0, height: 26)
         }
     }
 }
@@ -186,14 +178,132 @@ enum Motion {
 /// Named layout constants. Replaces magic numbers (80, 48, 40, …) scattered
 /// across view controllers so spacing stays consistent and tunable in one place.
 enum Layout {
-    /// Edge padding for full-screen content on tvOS (overscan-safe).
-    static let screenPadding: CGFloat = 80
+    /// Leading edge for full-bleed content — clears the floating nav rail
+    /// (88pt) with comfortable air, and stays overscan-safe.
+    static let screenPadding: CGFloat = 120
+    /// Trailing edge padding (no rail on the right; just overscan-safe).
+    static let trailingPadding: CGFloat = 80
     /// Standard gutter inside rows/sections.
     static let gutter: CGFloat = 48
     /// Vertical spacing between content rows.
     static let sectionSpacing: CGFloat = 40
     /// Inter-card spacing in a horizontal row.
-    static let cardSpacing: CGFloat = 24
+    static let cardSpacing: CGFloat = 32
     /// Corner radius for cards and surfaces.
     static let cornerRadius: CGFloat = 12
+
+    /// Poster card size — sized so ~5.5 cards show across a row (Netflix
+    /// density). Oversized cards read as a blown-up phone app, not TV.
+    static let posterSize = CGSize(width: 280, height: 420)
+    /// 16:9 thumbnail card width (Continue Watching, episodes).
+    static let thumbWidth: CGFloat = 480
+}
+
+// MARK: - Focus parallax (remote-driven tilt + specular sheen)
+
+/// The native-premium focus treatment: while an element is focused, the Siri
+/// remote's touch surface tilts it in 3D and sweeps a specular highlight across
+/// its face — the same physicality the App Store / Netflix top shelf has.
+/// Apply on focus, remove on unfocus.
+private var parallaxGroupKey: UInt8 = 0
+private var specularViewKey: UInt8 = 0
+
+extension UIView {
+
+    /// Adds remote-driven tilt to the receiver and (optionally) a moving
+    /// specular sheen inside `container` (a clipped view over the artwork).
+    func addFocusParallax(translation: CGFloat = 10,
+                          rotation: CGFloat = 0.02,
+                          specularIn container: UIView? = nil) {
+        removeFocusParallax()
+
+        let xShift = UIInterpolatingMotionEffect(keyPath: "center.x", type: .tiltAlongHorizontalAxis)
+        xShift.minimumRelativeValue = -translation
+        xShift.maximumRelativeValue = translation
+        let yShift = UIInterpolatingMotionEffect(keyPath: "center.y", type: .tiltAlongVerticalAxis)
+        yShift.minimumRelativeValue = -translation
+        yShift.maximumRelativeValue = translation
+        let rotY = UIInterpolatingMotionEffect(keyPath: "layer.transform.rotation.y", type: .tiltAlongHorizontalAxis)
+        rotY.minimumRelativeValue = -rotation
+        rotY.maximumRelativeValue = rotation
+        let rotX = UIInterpolatingMotionEffect(keyPath: "layer.transform.rotation.x", type: .tiltAlongVerticalAxis)
+        rotX.minimumRelativeValue = rotation
+        rotX.maximumRelativeValue = -rotation
+
+        let group = UIMotionEffectGroup()
+        group.motionEffects = [xShift, yShift, rotY, rotX]
+        addMotionEffect(group)
+        objc_setAssociatedObject(self, &parallaxGroupKey, group, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+
+        if let container {
+            let sheen = SpecularSheenView(frame: container.bounds)
+            container.addSubview(sheen)
+            sheen.fadeIn()
+            objc_setAssociatedObject(self, &specularViewKey, sheen, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
+    }
+
+    func removeFocusParallax() {
+        if let group = objc_getAssociatedObject(self, &parallaxGroupKey) as? UIMotionEffectGroup {
+            removeMotionEffect(group)
+            objc_setAssociatedObject(self, &parallaxGroupKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
+        if let sheen = objc_getAssociatedObject(self, &specularViewKey) as? SpecularSheenView {
+            sheen.fadeOutAndRemove()
+            objc_setAssociatedObject(self, &specularViewKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
+    }
+}
+
+/// Soft radial highlight that drifts opposite the tilt, reading as light
+/// playing across the artwork. Lives inside the card's clipped container.
+private final class SpecularSheenView: UIView {
+
+    private let gradient = CAGradientLayer()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        alpha = 0
+
+        gradient.type = .radial
+        gradient.colors = [
+            UIColor(white: 1.0, alpha: 0.14).cgColor,
+            UIColor(white: 1.0, alpha: 0.05).cgColor,
+            UIColor.clear.cgColor
+        ]
+        gradient.locations = [0.0, 0.4, 1.0]
+        gradient.startPoint = CGPoint(x: 0.5, y: 0.5)
+        gradient.endPoint = CGPoint(x: 1.0, y: 1.0)
+        // Oversized so the sheen's edge never shows inside the card.
+        let d = max(frame.width, frame.height) * 1.9
+        gradient.frame = CGRect(x: (frame.width - d) / 2, y: (frame.height - d) / 2, width: d, height: d)
+        layer.addSublayer(gradient)
+
+        // The sheen travels further than the card tilts — light moves faster
+        // than the surface it falls on, which is what sells the effect.
+        let xMove = UIInterpolatingMotionEffect(keyPath: "center.x", type: .tiltAlongHorizontalAxis)
+        xMove.minimumRelativeValue = -frame.width * 0.55
+        xMove.maximumRelativeValue = frame.width * 0.55
+        let yMove = UIInterpolatingMotionEffect(keyPath: "center.y", type: .tiltAlongVerticalAxis)
+        yMove.minimumRelativeValue = -frame.height * 0.45
+        yMove.maximumRelativeValue = frame.height * 0.45
+        let group = UIMotionEffectGroup()
+        group.motionEffects = [xMove, yMove]
+        addMotionEffect(group)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func fadeIn() {
+        UIView.animate(withDuration: Motion.quick) { self.alpha = 1 }
+    }
+
+    func fadeOutAndRemove() {
+        UIView.animate(withDuration: Motion.quick) {
+            self.alpha = 0
+        } completion: { _ in
+            self.removeFromSuperview()
+        }
+    }
 }

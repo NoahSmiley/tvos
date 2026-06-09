@@ -13,7 +13,7 @@ final class SkeletonRowView: UIView {
 
         let stack = UIStackView()
         stack.axis = .horizontal
-        stack.spacing = 36
+        stack.spacing = Layout.cardSpacing
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
 
@@ -29,7 +29,9 @@ final class SkeletonRowView: UIView {
             shimmers.append(shimmer)
         }
 
-        let rowHeight: CGFloat = style == .poster ? 530 : 350
+        let rowHeight: CGFloat = style == .poster
+            ? Layout.posterSize.height + 20
+            : Layout.thumbWidth * 9 / 16 + 20
 
         NSLayoutConstraint.activate([
             titleShimmer.topAnchor.constraint(equalTo: topAnchor),

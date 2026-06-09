@@ -56,7 +56,15 @@ final class SidebarViewController: UIViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        scrim.frame = view.bounds
+        // The scrim deliberately extends ~220pt past the rail's trailing edge:
+        // the rail floats over full-bleed artwork, so its darkening has to
+        // dissolve into the content with no detectable boundary.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        scrim.frame = CGRect(x: 0, y: 0,
+                             width: view.bounds.width + 220,
+                             height: view.bounds.height)
+        CATransaction.commit()
     }
 
     // MARK: - Setup
@@ -64,13 +72,13 @@ final class SidebarViewController: UIViewController {
     private func setupScrim() {
         scrim.colors = [
             UIColor.black.withAlphaComponent(0.92).cgColor,
-            UIColor.black.withAlphaComponent(0.82).cgColor,
+            UIColor.black.withAlphaComponent(0.74).cgColor,
+            UIColor.black.withAlphaComponent(0.38).cgColor,
             UIColor.black.withAlphaComponent(0.0).cgColor
         ]
-        scrim.locations = [0.0, 0.45, 1.0]
+        scrim.locations = [0.0, 0.34, 0.62, 1.0]
         scrim.startPoint = CGPoint(x: 0, y: 0.5)
         scrim.endPoint = CGPoint(x: 1, y: 0.5)
-        scrim.frame = view.bounds
         view.layer.insertSublayer(scrim, at: 0)
     }
 

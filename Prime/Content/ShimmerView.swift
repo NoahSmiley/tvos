@@ -60,11 +60,11 @@ extension ShimmerView {
     /// Creates a poster-shaped skeleton (matches MediaCardCell size)
     static func posterSkeleton() -> ShimmerView {
         let view = ShimmerView()
-        view.layer.cornerRadius = 12
+        view.layer.cornerRadius = Layout.cornerRadius
         view.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            view.widthAnchor.constraint(equalToConstant: 340),
-            view.heightAnchor.constraint(equalToConstant: 510)
+            view.widthAnchor.constraint(equalToConstant: Layout.posterSize.width),
+            view.heightAnchor.constraint(equalToConstant: Layout.posterSize.height)
         ])
         return view
     }
@@ -72,11 +72,11 @@ extension ShimmerView {
     /// Creates a thumbnail-shaped skeleton (matches ThumbnailCardCell size)
     static func thumbnailSkeleton() -> ShimmerView {
         let view = ShimmerView()
-        view.layer.cornerRadius = 12
+        view.layer.cornerRadius = Layout.cornerRadius
         view.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            view.widthAnchor.constraint(equalToConstant: 480),
-            view.heightAnchor.constraint(equalToConstant: 330)
+            view.widthAnchor.constraint(equalToConstant: Layout.thumbWidth),
+            view.heightAnchor.constraint(equalToConstant: Layout.thumbWidth * 9 / 16)
         ])
         return view
     }

@@ -73,7 +73,7 @@ final class LiveTVViewController: UIViewController {
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            contentStack.topAnchor.constraint(equalTo: scrollView.topAnchor, constant: 50),
+            contentStack.topAnchor.constraint(equalTo: scrollView.topAnchor, constant: 68),
             contentStack.leadingAnchor.constraint(equalTo: scrollView.leadingAnchor),
             contentStack.trailingAnchor.constraint(equalTo: scrollView.trailingAnchor),
             contentStack.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor, constant: -60),
@@ -85,7 +85,7 @@ final class LiveTVViewController: UIViewController {
         headerRow.translatesAutoresizingMaskIntoConstraints = false
         let titleLabel = UILabel()
         titleLabel.text = "Live TV"
-        titleLabel.font = AppTheme.font(48, weight: .bold)
+        titleLabel.font = AppTheme.font(54, weight: .bold)
         titleLabel.textColor = .white
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         headerRow.addSubview(titleLabel)
@@ -111,9 +111,9 @@ final class LiveTVViewController: UIViewController {
 
         NSLayoutConstraint.activate([
             headerRow.heightAnchor.constraint(equalToConstant: 56),
-            titleLabel.leadingAnchor.constraint(equalTo: headerRow.leadingAnchor, constant: 48),
+            titleLabel.leadingAnchor.constraint(equalTo: headerRow.leadingAnchor, constant: Layout.screenPadding),
             titleLabel.centerYAnchor.constraint(equalTo: headerRow.centerYAnchor),
-            searchButton.trailingAnchor.constraint(equalTo: headerRow.trailingAnchor, constant: -48),
+            searchButton.trailingAnchor.constraint(equalTo: headerRow.trailingAnchor, constant: -Layout.trailingPadding),
             searchButton.centerYAnchor.constraint(equalTo: headerRow.centerYAnchor),
             searchButton.widthAnchor.constraint(equalToConstant: 320),
             searchButton.heightAnchor.constraint(equalToConstant: 50)
@@ -149,9 +149,9 @@ final class LiveTVViewController: UIViewController {
 
         NSLayoutConstraint.activate([
             title.topAnchor.constraint(equalTo: wrapper.topAnchor),
-            title.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: 48),
+            title.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: Layout.screenPadding),
             row.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 16),
-            row.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: 48),
+            row.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: Layout.screenPadding),
             row.bottomAnchor.constraint(equalTo: wrapper.bottomAnchor)
         ])
         contentStack.addArrangedSubview(wrapper)
@@ -262,8 +262,8 @@ final class LiveTVViewController: UIViewController {
 
         NSLayoutConstraint.activate([
             label.topAnchor.constraint(equalTo: wrapper.topAnchor, constant: 24),
-            label.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: 48),
-            label.trailingAnchor.constraint(equalTo: wrapper.trailingAnchor, constant: -48),
+            label.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: Layout.screenPadding),
+            label.trailingAnchor.constraint(equalTo: wrapper.trailingAnchor, constant: -Layout.trailingPadding),
             label.bottomAnchor.constraint(equalTo: wrapper.bottomAnchor, constant: -24)
         ])
         contentStack.addArrangedSubview(wrapper)
@@ -342,7 +342,7 @@ final class LiveTVViewController: UIViewController {
 
         let label = UILabel()
         label.text = title
-        label.font = AppTheme.font(32, weight: .bold)
+        label.font = AppTheme.font(30, weight: .semibold)
         label.textColor = .white
         label.translatesAutoresizingMaskIntoConstraints = false
         wrapper.addSubview(label)
@@ -379,11 +379,11 @@ final class LiveTVViewController: UIViewController {
 
         NSLayoutConstraint.activate([
             label.topAnchor.constraint(equalTo: wrapper.topAnchor),
-            label.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: 48),
+            label.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: Layout.screenPadding),
             countLabel.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 12),
             countLabel.bottomAnchor.constraint(equalTo: label.bottomAnchor, constant: -2),
             scroll.topAnchor.constraint(equalTo: label.bottomAnchor, constant: 16),
-            scroll.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: 48),
+            scroll.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: Layout.screenPadding),
             scroll.trailingAnchor.constraint(equalTo: wrapper.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: wrapper.bottomAnchor),
             scroll.heightAnchor.constraint(equalToConstant: 260),
@@ -409,7 +409,7 @@ final class LiveTVViewController: UIViewController {
 
         let label = UILabel()
         label.text = "Recently Watched"
-        label.font = AppTheme.font(32, weight: .bold)
+        label.font = AppTheme.font(30, weight: .semibold)
         label.textColor = .white
         label.translatesAutoresizingMaskIntoConstraints = false
         wrapper.addSubview(label)
@@ -436,9 +436,9 @@ final class LiveTVViewController: UIViewController {
 
         NSLayoutConstraint.activate([
             label.topAnchor.constraint(equalTo: wrapper.topAnchor),
-            label.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: 48),
+            label.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: Layout.screenPadding),
             scroll.topAnchor.constraint(equalTo: label.bottomAnchor, constant: 16),
-            scroll.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: 48),
+            scroll.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: Layout.screenPadding),
             scroll.trailingAnchor.constraint(equalTo: wrapper.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: wrapper.bottomAnchor),
             scroll.heightAnchor.constraint(equalToConstant: 260),
