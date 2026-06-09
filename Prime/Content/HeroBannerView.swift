@@ -8,6 +8,7 @@ final class HeroBannerView: UIView {
     private let cardView = UIView()
     private let imageView = UIImageView()
     private let bottomGradient = CAGradientLayer()
+    private let leftScrim = CAGradientLayer()
     private let logoImageView = UIImageView()
     private let titleLabel = UILabel()
     private let metaLabel = UILabel()
@@ -48,12 +49,24 @@ final class HeroBannerView: UIView {
         imageView.translatesAutoresizingMaskIntoConstraints = false
         cardView.addSubview(imageView)
 
-        // Bottom gradient
+        // Bottom gradient — fades art into the page background.
         let bg = bgColor.cgColor
         let clear = UIColor.clear.cgColor
-        bottomGradient.colors = [clear, clear, UIColor(white: 0.04, alpha: 0.7).cgColor, bg]
-        bottomGradient.locations = [0.0, 0.5, 0.8, 1.0]
+        bottomGradient.colors = [clear, clear, UIColor(white: 0.02, alpha: 0.75).cgColor, bg]
+        bottomGradient.locations = [0.0, 0.45, 0.82, 1.0]
         imageView.layer.addSublayer(bottomGradient)
+
+        // Left-side scrim — guarantees the title/metadata column stays legible
+        // over any backdrop (the cinematic "text always reads" treatment).
+        leftScrim.colors = [
+            UIColor(white: 0.02, alpha: 0.85).cgColor,
+            UIColor(white: 0.02, alpha: 0.35).cgColor,
+            clear
+        ]
+        leftScrim.locations = [0.0, 0.35, 0.7]
+        leftScrim.startPoint = CGPoint(x: 0, y: 0.5)
+        leftScrim.endPoint = CGPoint(x: 1, y: 0.5)
+        imageView.layer.addSublayer(leftScrim)
 
         // Movie/show logo
         logoImageView.contentMode = .scaleAspectFit
@@ -135,6 +148,7 @@ final class HeroBannerView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         bottomGradient.frame = imageView.bounds
+        leftScrim.frame = imageView.bounds
     }
 
     // MARK: - Data
