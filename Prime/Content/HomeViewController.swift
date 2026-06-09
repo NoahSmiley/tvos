@@ -75,6 +75,7 @@ final class HomeViewController: UIViewController {
 
     private func setupScrollView() {
         scrollView.contentInsetAdjustmentBehavior = .never
+        scrollView.delegate = self
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scrollView)
         NSLayoutConstraint.activate([
@@ -342,6 +343,27 @@ final class HomeViewController: UIViewController {
 extension HomeViewController: HeroBannerDelegate {
     func heroBannerDidSelectItem(_ item: JellyfinItem) {
         mediaRowDidSelectItem(item)
+    }
+}
+
+// MARK: - Parallax
+
+extension HomeViewController: UIScrollViewDelegate {
+    /// As the page scrolls up, the hero drifts up more slowly than the content
+    /// (it lags ~40%) and fades — so it feels like it sits behind glass, the
+    /// depth cue premium apps use. Purely cosmetic; no effect when at the top.
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        let y = scrollView.contentOffset.y
+        guard y > 0 else {
+            heroBanner.transform = .identity
+            heroBanner.alpha = 1
+            return
+        }
+        // Move the hero *down* by a fraction of the scroll so it appears to
+        // travel slower than the surrounding content.
+        heroBanner.transform = CGAffineTransform(translationX: 0, y: y * 0.4)
+        // Gentle fade as it recedes (clamped so it never fully vanishes early).
+        heroBanner.alpha = max(0.15, 1 - (y / (view.bounds.height * 0.9)))
     }
 }
 
