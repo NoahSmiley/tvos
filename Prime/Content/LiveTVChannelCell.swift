@@ -14,8 +14,10 @@ final class LiveTVChannelCell: UICollectionViewCell {
     private let channelNameLabel = UILabel()
     private let programTitleLabel = UILabel()
     private let programInfoLabel = UILabel()
-    private let liveBadge = UILabel()
     private var loadTask: Task<Void, Never>?
+    /// Channel brand color (from the logo) — bleeds into the app's ambient
+    /// background while focused, same as poster cards.
+    private var ambientColor: UIColor?
 
     /// Elapsed progress of the current program — hidden until EPG resolves.
     private let progressTrack = UIView()
@@ -31,12 +33,16 @@ final class LiveTVChannelCell: UICollectionViewCell {
         // inside contentView.
         clipsToBounds = false
         contentView.clipsToBounds = true
-        contentView.layer.cornerRadius = 14
-        contentView.backgroundColor = UIColor(white: 0.1, alpha: 1)
+        contentView.layer.cornerRadius = 16
+        contentView.layer.cornerCurve = .continuous
+        contentView.backgroundColor = UIColor(white: 0.07, alpha: 1)
+        // Hairline edge — the same glass detail as badges and panels.
+        contentView.layer.borderWidth = 1
+        contentView.layer.borderColor = AppTheme.hairline.cgColor
 
-        gradientLayer.colors = [UIColor(white: 0.15, alpha: 1).cgColor, UIColor(white: 0.06, alpha: 1).cgColor]
+        gradientLayer.colors = [UIColor(white: 0.13, alpha: 1).cgColor, UIColor(white: 0.05, alpha: 1).cgColor]
         gradientLayer.locations = [0.0, 1.0]
-        gradientLayer.cornerRadius = 14
+        gradientLayer.cornerRadius = 16
         contentView.layer.insertSublayer(gradientLayer, at: 0)
 
         logoImageView.contentMode = .scaleAspectFit
@@ -45,15 +51,6 @@ final class LiveTVChannelCell: UICollectionViewCell {
         logoImageView.image = UIImage(systemName: "tv")
         logoImageView.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(logoImageView)
-
-        liveBadge.text = " LIVE "
-        liveBadge.font = AppTheme.font(13, weight: .bold)
-        liveBadge.textColor = .white
-        liveBadge.backgroundColor = AppTheme.liveRed
-        liveBadge.layer.cornerRadius = 4
-        liveBadge.clipsToBounds = true
-        liveBadge.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(liveBadge)
 
         programTitleLabel.font = AppTheme.font(22, weight: .bold)
         programTitleLabel.textColor = .white
@@ -67,8 +64,8 @@ final class LiveTVChannelCell: UICollectionViewCell {
         programInfoLabel.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(programInfoLabel)
 
-        channelNameLabel.font = AppTheme.font(15, weight: .medium)
-        channelNameLabel.textColor = UIColor(white: 0.4, alpha: 1)
+        channelNameLabel.font = AppTheme.font(14, weight: .semibold)
+        channelNameLabel.textColor = UIColor(white: 0.45, alpha: 1)
         channelNameLabel.numberOfLines = 1
         channelNameLabel.isHidden = true // hidden until EPG loads
         channelNameLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -79,7 +76,7 @@ final class LiveTVChannelCell: UICollectionViewCell {
         progressTrack.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(progressTrack)
 
-        progressFill.backgroundColor = UIColor(white: 1, alpha: 0.85)
+        progressFill.backgroundColor = AppTheme.accent
         progressFill.translatesAutoresizingMaskIntoConstraints = false
         progressTrack.addSubview(progressFill)
         let pw = progressFill.widthAnchor.constraint(equalToConstant: 0)
@@ -96,23 +93,20 @@ final class LiveTVChannelCell: UICollectionViewCell {
             pw,
 
             logoImageView.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
-            logoImageView.centerYAnchor.constraint(equalTo: contentView.centerYAnchor, constant: -30),
-            logoImageView.widthAnchor.constraint(equalToConstant: 160),
-            logoImageView.heightAnchor.constraint(equalToConstant: 100),
+            logoImageView.centerYAnchor.constraint(equalTo: contentView.centerYAnchor, constant: -26),
+            logoImageView.widthAnchor.constraint(equalToConstant: 150),
+            logoImageView.heightAnchor.constraint(equalToConstant: 80),
 
-            liveBadge.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 12),
-            liveBadge.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 12),
+            programTitleLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
+            programTitleLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
+            programTitleLabel.bottomAnchor.constraint(equalTo: programInfoLabel.topAnchor, constant: -2),
 
-            programTitleLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 14),
-            programTitleLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
-            programTitleLabel.bottomAnchor.constraint(equalTo: programInfoLabel.topAnchor, constant: -3),
-
-            programInfoLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 14),
-            programInfoLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
+            programInfoLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
+            programInfoLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
             programInfoLabel.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -14),
 
-            channelNameLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
-            channelNameLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 12)
+            channelNameLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
+            channelNameLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 14)
         ])
     }
 
@@ -121,6 +115,7 @@ final class LiveTVChannelCell: UICollectionViewCell {
     override func layoutSubviews() {
         super.layoutSubviews()
         gradientLayer.frame = contentView.bounds
+        progressWidthConstraint?.constant = contentView.bounds.width * progressFraction
     }
 
     // MARK: - Configure
@@ -129,7 +124,9 @@ final class LiveTVChannelCell: UICollectionViewCell {
                    fallbackIconURL: URL?, program: XtreamEPGEntry?) {
         streamId = stream.streamId
 
-        channelNameLabel.text = cleanName
+        channelNameLabel.attributedText = NSAttributedString(
+            string: cleanName.uppercased(),
+            attributes: [.kern: 1.4])
         if let program {
             applyProgram(program)
         } else {
@@ -142,7 +139,7 @@ final class LiveTVChannelCell: UICollectionViewCell {
         loadTask?.cancel()
         logoImageView.image = UIImage(systemName: "tv")
         logoImageView.tintColor = UIColor(white: 0.25, alpha: 1)
-        gradientLayer.colors = [UIColor(white: 0.15, alpha: 1).cgColor, UIColor(white: 0.06, alpha: 1).cgColor]
+        gradientLayer.colors = [UIColor(white: 0.13, alpha: 1).cgColor, UIColor(white: 0.05, alpha: 1).cgColor]
 
         let iconStr = stream.streamIcon ?? ""
         let isGenericIcon = iconStr.lowercased().contains("/4k.png")
@@ -175,8 +172,12 @@ final class LiveTVChannelCell: UICollectionViewCell {
 
             // Dominant color drives the gradient background
             let color = dominant ?? UIColor(white: 0.15, alpha: 1)
-            self.gradientLayer.colors = [color.withAlphaComponent(0.4).cgColor,
+            self.ambientColor = dominant
+            self.gradientLayer.colors = [color.withAlphaComponent(0.45).cgColor,
                                          AppTheme.background.cgColor]
+            if self.isFocused, let dominant {
+                AmbientBackground.shared.apply(dominant)
+            }
         }
     }
 
@@ -200,17 +201,23 @@ final class LiveTVChannelCell: UICollectionViewCell {
             let elapsed = Date().timeIntervalSince(startDate)
             let total = endDate.timeIntervalSince(startDate)
             let fraction = min(max(elapsed / total, 0), 1)
-            progressWidthConstraint?.constant = 280 * fraction
+            progressFraction = fraction
+            progressWidthConstraint?.constant = contentView.bounds.width * fraction
             progressTrack.isHidden = false
         }
     }
+
+    private var progressFraction: CGFloat = 0
 
     override func prepareForReuse() {
         super.prepareForReuse()
         loadTask?.cancel()
         streamId = -1
+        ambientColor = nil
+        progressFraction = 0
         progressTrack.isHidden = true
         channelNameLabel.isHidden = true
+        removeFocusParallax()
     }
 
     // MARK: - Focus
@@ -218,18 +225,27 @@ final class LiveTVChannelCell: UICollectionViewCell {
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         coordinator.addCoordinatedAnimations({
             if self.isFocused {
-                self.transform = CGAffineTransform(scaleX: 1.06, y: 1.06)
-                self.layer.shadowPath = UIBezierPath(roundedRect: self.bounds, cornerRadius: 14).cgPath
-                self.layer.shadowColor = UIColor.white.cgColor
-                self.layer.shadowOpacity = 0.2
-                self.layer.shadowRadius = 16
-                self.layer.shadowOffset = .zero
-                self.contentView.backgroundColor = UIColor(white: 0.14, alpha: 1)
+                Shadow.lifted.apply(to: self.layer)
+                self.contentView.backgroundColor = UIColor(white: 0.12, alpha: 1)
             } else {
-                self.transform = .identity
                 self.layer.shadowOpacity = 0
-                self.contentView.backgroundColor = UIColor(white: 0.1, alpha: 1)
+                self.contentView.backgroundColor = UIColor(white: 0.07, alpha: 1)
             }
         }, completion: nil)
+
+        Motion.focusSpring {
+            self.transform = self.isFocused
+                ? CGAffineTransform(scaleX: 1.08, y: 1.08)
+                : .identity
+        }
+
+        if isFocused {
+            addFocusParallax(translation: 6, rotation: 0.014, specularIn: contentView)
+            if let ambientColor {
+                AmbientBackground.shared.apply(ambientColor)
+            }
+        } else {
+            removeFocusParallax()
+        }
     }
 }

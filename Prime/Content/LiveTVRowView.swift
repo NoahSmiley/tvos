@@ -1,15 +1,16 @@
 import UIKit
 
-/// One Live TV shelf: section header, channel count, and a horizontal
-/// collection view of channel cards. Cell reuse keeps only the visible
+/// One Live TV shelf: section header and a horizontal collection view of
+/// channel cards. Cell reuse keeps only the visible
 /// cards alive — the page used to instantiate every card in every section
 /// up front (~800 views, each fetching its logo at init).
 final class LiveTVRowView: UIView {
 
     var onSelect: ((XtreamStream) -> Void)?
+    /// Fired as focus lands on a card — drives the "On Now" billboard.
+    var onFocusStream: ((XtreamStream, String, XtreamEPGEntry?) -> Void)?
 
     private let titleLabel = UILabel()
-    private let countLabel = UILabel()
     private let collectionView: UICollectionView
 
     private var entries: [(stream: XtreamStream, cleanName: String)] = []
@@ -19,12 +20,12 @@ final class LiveTVRowView: UIView {
     private var epg: [Int: XtreamEPGEntry] = [:]
     private var streamIds = Set<Int>()
 
-    init(title: String, showsCount: Bool = true) {
+    init(title: String) {
         let layout = UICollectionViewFlowLayout()
         layout.scrollDirection = .horizontal
-        layout.itemSize = CGSize(width: 280, height: 240)
-        layout.minimumInteritemSpacing = 36
-        layout.minimumLineSpacing = 36
+        layout.itemSize = CGSize(width: 320, height: 200)
+        layout.minimumInteritemSpacing = 32
+        layout.minimumLineSpacing = 32
         collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
 
         super.init(frame: .zero)
@@ -33,12 +34,6 @@ final class LiveTVRowView: UIView {
         titleLabel.attributedText = AppTheme.sectionHeader(title)
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(titleLabel)
-
-        countLabel.font = AppTheme.font(20)
-        countLabel.textColor = UIColor(white: 0.4, alpha: 1)
-        countLabel.isHidden = !showsCount
-        countLabel.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(countLabel)
 
         collectionView.backgroundColor = .clear
         collectionView.showsHorizontalScrollIndicator = false
@@ -57,14 +52,12 @@ final class LiveTVRowView: UIView {
         NSLayoutConstraint.activate([
             titleLabel.topAnchor.constraint(equalTo: topAnchor),
             titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Layout.screenPadding),
-            countLabel.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 12),
-            countLabel.bottomAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: -2),
 
-            collectionView.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 16),
+            collectionView.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 18),
             collectionView.leadingAnchor.constraint(equalTo: leadingAnchor),
             collectionView.trailingAnchor.constraint(equalTo: trailingAnchor),
             collectionView.bottomAnchor.constraint(equalTo: bottomAnchor),
-            collectionView.heightAnchor.constraint(equalToConstant: 260)
+            collectionView.heightAnchor.constraint(equalToConstant: 224)
         ])
 
         // Reachable by vertical moves from any horizontal position.
@@ -79,7 +72,6 @@ final class LiveTVRowView: UIView {
         self.fallbackIcons = fallbackIcons
         entries = streams.map { ($0, ChannelNames.clean($0.name)) }
         streamIds = Set(streams.map(\.streamId))
-        countLabel.text = "\(streams.count) channels"
         collectionView.reloadData()
     }
 
@@ -127,5 +119,14 @@ extension LiveTVRowView: UICollectionViewDataSource, UICollectionViewDelegate {
     /// Entering the row from another row always starts at the first card.
     func indexPathForPreferredFocusedView(in collectionView: UICollectionView) -> IndexPath? {
         entries.isEmpty ? nil : IndexPath(item: 0, section: 0)
+    }
+
+    func collectionView(_ collectionView: UICollectionView,
+                        didUpdateFocusIn context: UICollectionViewFocusUpdateContext,
+                        with coordinator: UIFocusAnimationCoordinator) {
+        guard let indexPath = context.nextFocusedIndexPath,
+              indexPath.item < entries.count else { return }
+        let entry = entries[indexPath.item]
+        onFocusStream?(entry.stream, entry.cleanName, epg[entry.stream.streamId])
     }
 }

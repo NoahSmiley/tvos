@@ -10,7 +10,6 @@ final class LiveTVCard: UIButton {
     private let channelNameLabel = UILabel()
     private let programTitleLabel = UILabel()
     private let programInfoLabel = UILabel()
-    private let liveBadge = UILabel()
     private var loadTask: Task<Void, Never>?
 
     /// Elapsed progress of the current program — hidden until EPG resolves.
@@ -28,14 +27,17 @@ final class LiveTVCard: UIButton {
         self.cleanName = cleanName
         super.init(frame: .zero)
 
-        backgroundColor = UIColor(white: 0.1, alpha: 1)
-        layer.cornerRadius = 14
+        backgroundColor = UIColor(white: 0.07, alpha: 1)
+        layer.cornerRadius = 16
+        layer.cornerCurve = .continuous
+        layer.borderWidth = 1
+        layer.borderColor = AppTheme.hairline.cgColor
         clipsToBounds = true
 
         // Gradient background (updated when logo loads with dominant color)
-        gradientLayer.colors = [UIColor(white: 0.15, alpha: 1).cgColor, UIColor(white: 0.06, alpha: 1).cgColor]
+        gradientLayer.colors = [UIColor(white: 0.13, alpha: 1).cgColor, UIColor(white: 0.05, alpha: 1).cgColor]
         gradientLayer.locations = [0.0, 1.0]
-        gradientLayer.cornerRadius = 14
+        gradientLayer.cornerRadius = 16
         layer.insertSublayer(gradientLayer, at: 0)
 
         // Large logo as the visual content
@@ -45,16 +47,6 @@ final class LiveTVCard: UIButton {
         logoImageView.image = UIImage(systemName: "tv")
         logoImageView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(logoImageView)
-
-        // LIVE badge
-        liveBadge.text = " LIVE "
-        liveBadge.font = AppTheme.font(13, weight: .bold)
-        liveBadge.textColor = .white
-        liveBadge.backgroundColor = AppTheme.liveRed
-        liveBadge.layer.cornerRadius = 4
-        liveBadge.clipsToBounds = true
-        liveBadge.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(liveBadge)
 
         // Program title (hero text — shows what's on)
         programTitleLabel.text = cleanName // fallback to channel name until EPG loads
@@ -72,9 +64,10 @@ final class LiveTVCard: UIButton {
         addSubview(programInfoLabel)
 
         // Small channel name (only visible if EPG loaded, otherwise the title IS the channel name)
-        channelNameLabel.text = cleanName
-        channelNameLabel.font = AppTheme.font(15, weight: .medium)
-        channelNameLabel.textColor = UIColor(white: 0.4, alpha: 1)
+        channelNameLabel.attributedText = NSAttributedString(
+            string: cleanName.uppercased(), attributes: [.kern: 1.4])
+        channelNameLabel.font = AppTheme.font(14, weight: .semibold)
+        channelNameLabel.textColor = UIColor(white: 0.45, alpha: 1)
         channelNameLabel.numberOfLines = 1
         channelNameLabel.isHidden = true // hidden until EPG loads
         channelNameLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -85,7 +78,7 @@ final class LiveTVCard: UIButton {
         progressTrack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(progressTrack)
 
-        progressFill.backgroundColor = UIColor(white: 1, alpha: 0.85)
+        progressFill.backgroundColor = AppTheme.accent
         progressFill.translatesAutoresizingMaskIntoConstraints = false
         progressTrack.addSubview(progressFill)
         let pw = progressFill.widthAnchor.constraint(equalToConstant: 0)
@@ -108,9 +101,6 @@ final class LiveTVCard: UIButton {
             logoImageView.centerYAnchor.constraint(equalTo: centerYAnchor, constant: -30),
             logoImageView.widthAnchor.constraint(equalToConstant: 160),
             logoImageView.heightAnchor.constraint(equalToConstant: 100),
-
-            liveBadge.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            liveBadge.topAnchor.constraint(equalTo: topAnchor, constant: 12),
 
             programTitleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
             programTitleLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
@@ -217,22 +207,20 @@ final class LiveTVCard: UIButton {
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         coordinator.addCoordinatedAnimations({
             if self.isFocused {
-                self.transform = CGAffineTransform(scaleX: 1.06, y: 1.06)
-                // Explicit path — alpha-derived shadows re-render every frame
-                // of the focus animation.
-                self.layer.shadowPath = UIBezierPath(roundedRect: self.bounds, cornerRadius: 14).cgPath
-                self.layer.shadowColor = UIColor.white.cgColor
-                self.layer.shadowOpacity = 0.2
-                self.layer.shadowRadius = 16
-                self.layer.shadowOffset = .zero
+                Shadow.lifted.apply(to: self.layer)
                 self.layer.masksToBounds = false
-                self.backgroundColor = UIColor(white: 0.14, alpha: 1)
+                self.backgroundColor = UIColor(white: 0.12, alpha: 1)
             } else {
-                self.transform = .identity
                 self.layer.shadowOpacity = 0
                 self.layer.masksToBounds = true
-                self.backgroundColor = UIColor(white: 0.1, alpha: 1)
+                self.backgroundColor = UIColor(white: 0.07, alpha: 1)
             }
         }, completion: nil)
+
+        Motion.focusSpring {
+            self.transform = self.isFocused
+                ? CGAffineTransform(scaleX: 1.08, y: 1.08)
+                : .identity
+        }
     }
 }

@@ -36,6 +36,10 @@ final class LiveTVViewController: UIViewController {
     private var recentsRow: LiveTVRowView?
     private var sectionRows: [LiveTVRowView] = []
 
+    /// "On Now" billboard reflecting the focused channel — editorial text
+    /// instantly, muted live preview after focus settles.
+    private let hero = LiveTVHeroView()
+
     /// Set when playback changes the recently-watched order; on return only
     /// the recents row's data refreshes — never the whole page.
     private var needsRecentsRefresh = false
@@ -66,6 +70,11 @@ final class LiveTVViewController: UIViewController {
             needsRecentsRefresh = false
             refreshRecentsRow()
         }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        hero.stopPreview()
     }
 
     /// Entering this page lands on the first shelf — a geometric focus search
@@ -144,6 +153,11 @@ final class LiveTVViewController: UIViewController {
             searchButton.heightAnchor.constraint(equalToConstant: 50)
         ])
         contentStack.addArrangedSubview(headerRow)
+
+        hero.isHidden = true
+        contentStack.addArrangedSubview(hero)
+        contentStack.setCustomSpacing(40, after: headerRow)
+        contentStack.setCustomSpacing(48, after: hero)
     }
 
     // MARK: - Skeleton
@@ -151,6 +165,12 @@ final class LiveTVViewController: UIViewController {
     private func showSkeleton() {
         let wrapper = UIView()
         wrapper.translatesAutoresizingMaskIntoConstraints = false
+
+        let heroBlock = ShimmerView()
+        heroBlock.layer.cornerRadius = 0
+        heroBlock.translatesAutoresizingMaskIntoConstraints = false
+        wrapper.addSubview(heroBlock)
+
         let title = ShimmerView.textSkeleton(width: 200, height: 28)
         title.translatesAutoresizingMaskIntoConstraints = false
         wrapper.addSubview(title)
@@ -173,7 +193,11 @@ final class LiveTVViewController: UIViewController {
         }
 
         NSLayoutConstraint.activate([
-            title.topAnchor.constraint(equalTo: wrapper.topAnchor),
+            heroBlock.topAnchor.constraint(equalTo: wrapper.topAnchor),
+            heroBlock.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor),
+            heroBlock.trailingAnchor.constraint(equalTo: wrapper.trailingAnchor),
+            heroBlock.heightAnchor.constraint(equalToConstant: 340),
+            title.topAnchor.constraint(equalTo: heroBlock.bottomAnchor, constant: 48),
             title.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: Layout.screenPadding),
             row.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 16),
             row.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: Layout.screenPadding),
@@ -351,8 +375,11 @@ final class LiveTVViewController: UIViewController {
         sectionRows.removeAll()
         recentsRow = nil
 
-        let recents = LiveTVRowView(title: "Recently Watched", showsCount: false)
+        let recents = LiveTVRowView(title: "Recently Watched")
         recents.onSelect = { [weak self] stream in self?.playStream(stream) }
+        recents.onFocusStream = { [weak self] stream, name, program in
+            self?.heroShow(stream, cleanName: name, program: program)
+        }
         contentStack.addArrangedSubview(recents)
         sectionViews.append(recents)
         recentsRow = recents
@@ -361,11 +388,30 @@ final class LiveTVViewController: UIViewController {
         for section in categorySections {
             let row = LiveTVRowView(title: section.name)
             row.onSelect = { [weak self] stream in self?.playStream(stream) }
+            row.onFocusStream = { [weak self] stream, name, program in
+                self?.heroShow(stream, cleanName: name, program: program)
+            }
             contentStack.addArrangedSubview(row)
             sectionViews.append(row)
             sectionRows.append(row)
         }
         applySearchFilter()
+
+        // Seed the billboard before any card takes focus: last watched, or
+        // the first channel on the page.
+        hero.isHidden = false
+        let seed = RecentChannels.load().first
+            ?? categorySections.first?.streams.first
+        if let seed {
+            heroShow(seed, cleanName: ChannelNames.clean(seed.name),
+                     program: epgCache[seed.streamId])
+        }
+    }
+
+    private func heroShow(_ stream: XtreamStream, cleanName: String, program: XtreamEPGEntry?) {
+        hero.update(stream: stream, cleanName: cleanName,
+                    program: program ?? epgCache[stream.streamId],
+                    fallbackIcon: fallbackIcons[stream.streamId])
     }
 
     /// Feeds each section row its (possibly search-filtered) channels.
@@ -416,6 +462,9 @@ final class LiveTVViewController: UIViewController {
                 self.epgCache.merge(delta) { _, new in new }
                 self.recentsRow?.applyEPG(delta)
                 self.sectionRows.forEach { $0.applyEPG(delta) }
+                if let entry = delta[self.hero.currentStreamId] {
+                    self.hero.updateProgram(entry)
+                }
             }
         }
     }
@@ -441,6 +490,7 @@ final class LiveTVViewController: UIViewController {
     }
 
     private func playStream(_ stream: XtreamStream) {
+        hero.stopPreview()
         RecentChannels.record(stream)
         needsRecentsRefresh = true
         // Gather all visible streams for channel surfing
