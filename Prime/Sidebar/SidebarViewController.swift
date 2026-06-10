@@ -39,7 +39,8 @@ final class SidebarViewController: UIViewController {
         view.addSubview(wordmark)
         NSLayoutConstraint.activate([
             wordmark.topAnchor.constraint(equalTo: view.topAnchor, constant: 48),
-            wordmark.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 26)
+            // P glyph centers on the x=44 icon column — the mark never shifts.
+            wordmark.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 34)
         ])
     }
 
@@ -121,7 +122,7 @@ final class SidebarViewController: UIViewController {
         collapseButton.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             collapseButton.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -40),
-            collapseButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
+            collapseButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
             collapseButton.widthAnchor.constraint(equalToConstant: 56),
             collapseButton.heightAnchor.constraint(equalToConstant: 56)
         ])
@@ -198,8 +199,8 @@ final class PrimeWordmarkView: UIView {
 
     /// Tracking between glyphs (visual stand-in for the old kern).
     private let spacing: CGFloat = 4
-    /// Collapsed, the mark nudges right so "P." sits on the icon column.
-    private let railShift: CGFloat = 8
+    /// The P is anchored on the icon column in both states — it never moves.
+    private let railShift: CGFloat = 0
 
     init() {
         super.init(frame: .zero)

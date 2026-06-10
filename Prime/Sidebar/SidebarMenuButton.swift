@@ -9,8 +9,6 @@ final class SidebarMenuButton: UIButton {
     private var isItemSelected = false
 
     private var isCollapsed = false
-    private var iconLeadingConstraint: NSLayoutConstraint!
-    private var iconCenterXConstraint: NSLayoutConstraint!
     /// Detached while collapsed — against a 40pt-wide button the hidden
     /// label's required leading/trailing would otherwise force the solver to
     /// crush the icon's (lower-priority) width to zero.
@@ -49,12 +47,6 @@ final class SidebarMenuButton: UIButton {
         addSubview(iconView)
         addSubview(titleLabel2)
 
-        iconLeadingConstraint = iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20)
-        iconCenterXConstraint = iconView.centerXAnchor.constraint(equalTo: centerXAnchor)
-
-        iconLeadingConstraint.isActive = true
-        iconCenterXConstraint.isActive = false
-
         // The icon's fixed 36x36 size needs to yield to UIKit's temporary
         // 0-width layout pass (which fires before the parent sidebar gives
         // the button its real width). .defaultHigh holds against any normal-
@@ -73,6 +65,10 @@ final class SidebarMenuButton: UIButton {
         NSLayoutConstraint.activate([
             heightAnchor.constraint(equalToConstant: 64),
 
+            // One fixed anchor for both rail states: the icon centers on the
+            // x=44 column (button leading is at x=24; +20 = 44) whether the
+            // rail is 88pt or 400pt — icons never shift as it breathes.
+            iconView.centerXAnchor.constraint(equalTo: leadingAnchor, constant: 20),
             iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
             iconW,
             iconH
@@ -99,13 +95,12 @@ final class SidebarMenuButton: UIButton {
         }
     }
 
-    /// Geometry only — label visibility is phased separately by the caller
-    /// (labels hide before the rail narrows and appear after it widens, so
-    /// text never slides or re-truncates onscreen).
+    /// Label-constraint toggling only — the icon never moves (fixed column).
+    /// Label visibility is phased separately by the caller (labels hide
+    /// before the rail narrows and appear after it widens, so text never
+    /// slides or re-truncates onscreen).
     func setExpanded(_ expanded: Bool) {
         isCollapsed = !expanded
-        iconLeadingConstraint.isActive = expanded
-        iconCenterXConstraint.isActive = !expanded
         if expanded {
             NSLayoutConstraint.activate(titleConstraints)
         } else {
