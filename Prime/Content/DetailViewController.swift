@@ -176,7 +176,7 @@ final class DetailViewController: UIViewController {
         super.viewDidAppear(animated)
         guard !didAnimateIn else { return }
         didAnimateIn = true
-        Motion.cascade(editorialCascadeViews, distance: 20, stagger: 0.08, delay: 0.1)
+        Motion.cascade(editorialCascadeViews, distance: 12, stagger: 0.05, delay: 0.05)
     }
 
     override func viewDidLayoutSubviews() {
@@ -737,7 +737,7 @@ final class DetailViewController: UIViewController {
 
         // Stagger the list in — only the first screenful, so deep seasons
         // don't animate forever below the fold.
-        Motion.cascade(Array(rows.prefix(6)), distance: 14, stagger: 0.05)
+        Motion.cascade(Array(rows.prefix(6)), distance: 10, stagger: 0.04)
     }
 
     private func playEpisode(_ episode: JellyfinItem) {

@@ -317,6 +317,17 @@ final class HeroBannerView: UIView {
     /// One-shot flag for the boot entrance animation.
     private var didEntrance = false
 
+    /// True when this view or any ancestor is hidden / detached — i.e. the
+    /// user can't currently see the hero.
+    private var isObscured: Bool {
+        var current: UIView? = self
+        while let v = current {
+            if v.isHidden { return true }
+            current = v.superview
+        }
+        return window == nil
+    }
+
     /// Slow push-in on the backdrop for the duration of the slide's dwell —
     /// the billboard breathes instead of sitting frozen.
     private func startKenBurns() {
@@ -377,8 +388,10 @@ final class HeroBannerView: UIView {
         cycleTimer = Timer.scheduledTimer(withTimeInterval: 8, repeats: true) { [weak self] _ in
             guard let self else { return }
             // Don't swap the hero out from under a user who's focused on it,
-            // and don't churn images/network while scrolled away down the page.
-            guard !self.containsFocusedView, self.scrollOffset < 200 else { return }
+            // don't churn while scrolled away down the page, and never animate
+            // while the page is hidden behind a detail view — a mid-flight
+            // crossfade surfacing on return reads as the header glitching.
+            guard !self.containsFocusedView, self.scrollOffset < 200, !self.isObscured else { return }
             let next = (self.currentIndex + 1) % self.items.count
             self.showItem(at: next, animated: true)
         }

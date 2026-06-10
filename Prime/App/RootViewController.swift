@@ -319,6 +319,10 @@ final class RootViewController: UIViewController {
         currentDestination = nil
         lastFocusedContentView = nil
         transitionToContent(detailVC, zoomFrom: sourceView)
+        // Hand focus to the incoming page now (it's focusable at alpha 0.02)
+        // instead of letting it linger on the covered card and pop later.
+        setNeedsFocusUpdate()
+        updateFocusIfNeeded()
     }
 
     /// Go back to the previous page in the navigation stack
@@ -352,30 +356,12 @@ final class RootViewController: UIViewController {
         }
         let isReturning = (newVC.view.superview === contentContainerView)
 
-        // The outgoing page recedes in depth as the new one arrives — two
-        // planes exchanging, never a hard cut to black.
-        if oldVC !== newVC, let departing = oldVC?.view {
-            UIView.animate(withDuration: 0.4, delay: 0,
-                           options: [.curveEaseIn, .allowUserInteraction]) {
-                departing.alpha = 0
-                departing.transform = CGAffineTransform(scaleX: 0.94, y: 0.94)
-            }
-        }
-
-        if isReturning {
-            // Returning to a kept-alive page (back-nav or tab revisit). Its
-            // view never left the hierarchy — scroll offset, layout, and cell
-            // state are exactly as the user left them. Just settle it back.
-            newVC.view.isHidden = false
-            newVC.view.alpha = 0
-            newVC.view.transform = CGAffineTransform(scaleX: 0.96, y: 0.96)
-            contentContainerView.bringSubviewToFront(newVC.view)
-            Motion.settle {
-                newVC.view.alpha = 1
-                newVC.view.transform = .identity
-            }
-        } else {
-            newVC.view.alpha = 0
+        // ONE rule: the incoming page fades in OVER the outgoing page, which
+        // stays fully opaque beneath it and merely recedes in scale. The
+        // screen is always fully covered — no mid-transition dip to black,
+        // which is what read as jank. Motion is carried by at most two
+        // things: the cover-fade and (for card taps) the lifting artwork.
+        if !isReturning {
             contentContainerView.addSubview(newVC.view)
             newVC.view.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([
@@ -387,41 +373,59 @@ final class RootViewController: UIViewController {
             // Pay the page's first layout pass NOW, before the animation
             // clock starts — otherwise it eats the entrance's first frames.
             contentContainerView.layoutIfNeeded()
+        } else {
+            // Kept-alive page: scroll offset, layout, and cell state are
+            // exactly as the user left them.
+            newVC.view.isHidden = false
+            contentContainerView.bringSubviewToFront(newVC.view)
+        }
 
-            if let sourceView, sourceView.window != nil,
-               let snapshot = sourceView.snapshotView(afterScreenUpdates: false) {
-                // Zoom transition: the tapped artwork lifts off the shelf,
-                // grows toward the viewer and dissolves as the page arrives
-                // underneath it, settling back from a slight over-zoom.
-                snapshot.frame = sourceView.convert(sourceView.bounds, to: view)
-                view.insertSubview(snapshot, aboveSubview: contentContainerView)
+        // 0.02, not 0: the focus engine skips alpha-0 views, so restoring
+        // focus into a page mid-fade would bounce to the hero (scrolling to
+        // the top) and then re-resolve back down to the saved row — the
+        // visible "scrolls up then back down" jank on returning home.
+        newVC.view.alpha = 0.02
+        // Returning pages come forward from the depth they receded to; fresh
+        // pages arrive at rest scale (the artwork carries the zoom story).
+        if isReturning {
+            newVC.view.transform = CGAffineTransform(scaleX: 0.96, y: 0.96)
+            Motion.settle { newVC.view.transform = .identity }
+        } else {
+            newVC.view.transform = .identity
+        }
+        UIView.animate(withDuration: 0.38, delay: 0,
+                       options: [.curveEaseOut, .allowUserInteraction]) {
+            newVC.view.alpha = 1
+        }
 
-                UIView.animate(withDuration: 0.65, delay: 0,
-                               usingSpringWithDamping: 0.88, initialSpringVelocity: 0.5,
-                               options: [.curveEaseInOut, .allowUserInteraction]) {
-                    snapshot.center = CGPoint(x: self.view.bounds.midX,
-                                              y: self.view.bounds.midY * 0.75)
-                    snapshot.transform = CGAffineTransform(scaleX: 3.0, y: 3.0)
-                    snapshot.alpha = 0
-                } completion: { _ in
-                    snapshot.removeFromSuperview()
-                }
+        if !isReturning, let sourceView, sourceView.window != nil,
+           let snapshot = sourceView.snapshotView(afterScreenUpdates: false) {
+            // The tapped artwork lifts off the shelf, grows toward the
+            // viewer and dissolves as the page fades in beneath it.
+            snapshot.frame = sourceView.convert(sourceView.bounds, to: view)
+            view.insertSubview(snapshot, aboveSubview: contentContainerView)
 
-                newVC.view.transform = CGAffineTransform(scaleX: 1.04, y: 1.04)
-                Motion.settle({
-                    newVC.view.alpha = 1
-                    newVC.view.transform = .identity
-                }, delay: 0.05)
-            } else {
-                // Rise-and-settle — content eases into place with a hint of
-                // spring rather than hard-cutting.
-                newVC.view.transform = CGAffineTransform(translationX: 0, y: 28)
-                Motion.settle {
-                    newVC.view.alpha = 1
-                    newVC.view.transform = .identity
-                }
+            UIView.animate(withDuration: 0.6, delay: 0,
+                           usingSpringWithDamping: 0.9, initialSpringVelocity: 0.4,
+                           options: [.curveEaseInOut, .allowUserInteraction]) {
+                snapshot.center = CGPoint(x: self.view.bounds.midX,
+                                          y: self.view.bounds.midY * 0.78)
+                snapshot.transform = CGAffineTransform(scaleX: 2.8, y: 2.8)
+                snapshot.alpha = 0
+            } completion: { _ in
+                snapshot.removeFromSuperview()
             }
         }
+
+        // Outgoing page: opaque, static alpha — recedes slightly as it is
+        // covered, nothing more.
+        if oldVC !== newVC, let departing = oldVC?.view {
+            UIView.animate(withDuration: 0.45, delay: 0,
+                           options: [.curveEaseOut, .allowUserInteraction]) {
+                departing.transform = CGAffineTransform(scaleX: 0.96, y: 0.96)
+            }
+        }
+
         newVC.didMove(toParent: self)
         currentContentVC = newVC
 
