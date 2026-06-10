@@ -44,6 +44,12 @@ final class PlayerViewController: AVPlayerViewController {
         self.startPositionTicks = startPositionTicks
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .fullScreen
+        // AVPlayerViewController defaults to renegotiating the HDMI signal to
+        // match each video's frame rate / dynamic range — a display mode
+        // switch that blanks the screen for seconds on projectors ("source
+        // searching") before every playback. Play in the UI's display mode
+        // instead, like custom-player apps do.
+        appliesPreferredDisplayCriteriaAutomatically = false
     }
 
     required init?(coder: NSCoder) { fatalError() }
