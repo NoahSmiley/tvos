@@ -175,6 +175,14 @@ extension LibraryViewController: UICollectionViewDataSource, UICollectionViewDel
         return cell
     }
 
+    /// The grid doesn't clip its bounds (focused cards need scale headroom),
+    /// so scrolled cells slide up across the page-title zone — and the title
+    /// showed through the gutters between cards. Fade it out as scrolling
+    /// starts; the title belongs to the resting state.
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        headerLabel.alpha = max(0, 1 - scrollView.contentOffset.y / 80)
+    }
+
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
         if let rootVC = parent as? RootViewController {
             let item = items[indexPath.item]
