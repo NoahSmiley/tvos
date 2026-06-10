@@ -391,43 +391,53 @@ final class RootViewController: UIViewController {
         // or it bounces via the hero and visibly re-scrolls.)
         newVC.view.alpha = 0.02
         newVC.view.transform = .identity
+
+        // Browse pages have clear backgrounds (they live over the shared
+        // canvas), so the outgoing page would bleed through them even at
+        // full alpha — the departing movie backdrop visibly lingering
+        // "behind" the home page. Back the incoming page opaquely for the
+        // dissolve; restoring clear at completion is invisible because the
+        // canvas is the same color.
+        let hadClearBackground = (newVC.view.backgroundColor == nil
+            || newVC.view.backgroundColor == .clear)
+        if hadClearBackground {
+            newVC.view.backgroundColor = AppTheme.background
+        }
+
         UIView.animate(withDuration: 0.32, delay: 0,
                        options: [.curveEaseOut, .allowUserInteraction]) {
             newVC.view.alpha = 1
+        } completion: { [weak self] _ in
+            if hadClearBackground {
+                newVC.view.backgroundColor = .clear
+            }
+            // Settle the departed page the moment it is fully covered —
+            // never earlier (visible pop) and never later (lingering bleed).
+            guard let self, let oldVC, oldVC !== newVC else { return }
+            // Rapid re-navigation can make it current again — never tear
+            // down the active page.
+            guard oldVC !== self.currentContentVC else {
+                oldVC.view.alpha = 1
+                return
+            }
+            // Pages the user can come back to (nav stack, cached tabs) are
+            // HIDDEN in place, never detached: detaching collapses their
+            // scroll views' contentSize on re-attach, clamping the offset to
+            // the top — the old "re-scrolls from the top" bug.
+            let keepAlive = self.navigationStack.contains { $0.vc === oldVC }
+                || self.cachedVCs.values.contains { $0 === oldVC }
+            oldVC.view.alpha = 1
+            if keepAlive {
+                oldVC.view.isHidden = true
+            } else {
+                oldVC.view.removeFromSuperview()
+                oldVC.willMove(toParent: nil)
+                oldVC.removeFromParent()
+            }
         }
 
         newVC.didMove(toParent: self)
         currentContentVC = newVC
-
-        if let oldVC, oldVC !== newVC {
-            // Settle the departing page after its recede completes. Pages the
-            // user can come back to (nav stack, cached tabs) are HIDDEN in
-            // place, never detached: detaching collapses their scroll views'
-            // contentSize on re-attach, clamping the offset to the top — which
-            // is why returning used to visibly re-scroll from the top of the
-            // page down to the user's row.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-                guard let self else { return }
-                // Rapid re-navigation can make the departing VC current again
-                // before this fires — never tear down the active page.
-                guard oldVC !== self.currentContentVC else {
-                    oldVC.view.alpha = 1
-                    oldVC.view.transform = .identity
-                    return
-                }
-                let keepAlive = self.navigationStack.contains { $0.vc === oldVC }
-                    || self.cachedVCs.values.contains { $0 === oldVC }
-                oldVC.view.alpha = 1
-                oldVC.view.transform = .identity
-                if keepAlive {
-                    oldVC.view.isHidden = true
-                } else {
-                    oldVC.view.removeFromSuperview()
-                    oldVC.willMove(toParent: nil)
-                    oldVC.removeFromParent()
-                }
-            }
-        }
     }
 
     // MARK: - Focus Sound
