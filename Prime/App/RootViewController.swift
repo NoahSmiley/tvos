@@ -451,13 +451,24 @@ final class RootViewController: UIViewController {
 
     // MARK: - Back Button
 
-    /// Menu/Back must be consumed in BOTH press phases. The system's
-    /// suspend-to-home behavior is driven by `pressesEnded` — swallowing only
-    /// `pressesBegan` looks fine in the simulator (Esc key mapping) but on
-    /// real hardware the app exits anyway when the release reaches super.
+    /// Back walks the hierarchy: open rail closes first; detail pages pop;
+    /// non-home tabs funnel to Home; and from Home itself — the app's root —
+    /// Back hands off to the system and leaves to the Apple TV home screen.
+    private var menuShouldExitApp: Bool {
+        navigationStack.isEmpty && !focusIsInSidebar && currentDestination == .home
+    }
+
+    /// Menu/Back must be handled in BOTH press phases. The system's
+    /// suspend-to-home behavior needs the full began→ended sequence, and
+    /// conversely swallowing only `pressesBegan` looks fine in the simulator
+    /// (Esc key mapping) but on hardware the app exits when the release
+    /// reaches super.
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         if presses.contains(where: { $0.type == .menu }) {
-            // Act on release; just swallow the press here.
+            // Forward to the system only when Back means "leave the app".
+            if menuShouldExitApp {
+                super.pressesBegan(presses, with: event)
+            }
             return
         }
         super.pressesBegan(presses, with: event)
@@ -465,16 +476,22 @@ final class RootViewController: UIViewController {
 
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         for press in presses where press.type == .menu {
-            if !navigationStack.isEmpty {
+            if focusIsInSidebar {
+                // Rail is open: Back closes it and returns to the page.
+                animateSidebar(expanded: false)
+                focusIsInSidebar = false
+                setNeedsFocusUpdate()
+                updateFocusIfNeeded()
+            } else if !navigationStack.isEmpty {
                 goBack()
-            } else if !focusIsInSidebar {
-                // At a tab root: Back retreats to the rail first — one more
-                // Back from the rail is the user's deliberate exit.
-                focusIsInSidebar = true
+            } else if currentDestination != .home {
+                // Tab roots funnel back to Home, the app's root level.
+                navigateTo(.home)
+                sidebarVC.selectDestination(.home, animated: true)
                 setNeedsFocusUpdate()
                 updateFocusIfNeeded()
             } else {
-                // Focus already on the rail — allow the system exit.
+                // Home root: leave the app.
                 super.pressesEnded(presses, with: event)
             }
             return
