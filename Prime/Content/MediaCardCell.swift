@@ -132,10 +132,11 @@ final class MediaCardCell: UICollectionViewCell {
 
         if let percentage = item.userData?.playedPercentage, percentage > 0 {
             progressBar.isHidden = false
-            layoutIfNeeded()
-            progressWidthConstraint?.constant = progressBar.bounds.width * CGFloat(percentage / 100.0)
+            progressFraction = CGFloat(percentage / 100.0)
+            setNeedsLayout()
         } else {
             progressBar.isHidden = true
+            progressFraction = 0
         }
 
         loadTask?.cancel()
@@ -151,13 +152,26 @@ final class MediaCardCell: UICollectionViewCell {
             let image = await ImageLoader.shared.loadImage(from: item.bestPosterURL)
             guard let self, !Task.isCancelled else { return }
             self.posterImageView.image = image
-            self.ambientColor = image?.dominantColor
+            guard let image else { return }
+            // The pixel walk decodes the bitmap — keep it off the main actor.
+            let color = await Task.detached(priority: .utility) { image.dominantColor }.value
+            guard !Task.isCancelled else { return }
+            self.ambientColor = color
             // If we became focused before the image finished, push the ambient
             // tint now that we know the color.
-            if self.isFocused, let color = self.ambientColor {
+            if self.isFocused, let color {
                 AmbientBackground.shared.apply(color)
             }
         }
+    }
+
+    /// Progress fill driven from layout, never from a forced synchronous
+    /// layout pass inside configure (a scroll-path hitch).
+    private var progressFraction: CGFloat = 0
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        progressWidthConstraint?.constant = posterContainer.bounds.width * progressFraction
     }
 
     /// Dominant poster color, surfaced for the app's ambient-background bleed.

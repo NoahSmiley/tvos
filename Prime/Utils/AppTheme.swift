@@ -142,6 +142,13 @@ enum Shadow {
             layer.shadowRadius = 44
             layer.shadowOffset = CGSize(width: 0, height: 26)
         }
+        // Explicit path — without one, Core Animation re-derives the shadow
+        // from the layer's alpha channel on EVERY frame, which wrecks the
+        // frame rate while focused cards tilt and animate at 4K.
+        if layer.bounds.width > 0 {
+            layer.shadowPath = UIBezierPath(roundedRect: layer.bounds,
+                                            cornerRadius: layer.cornerRadius).cgPath
+        }
     }
 }
 
@@ -158,14 +165,15 @@ enum Motion {
     /// Cinematic — hero cross-dissolves, large reveals. ~0.8s.
     static let cinematic: TimeInterval = 0.8
 
-    /// The app's signature focus spring (slight overshoot, settles fast).
+    /// The app's signature focus spring — a quick, confident pop with a
+    /// touch of overshoot that settles fast.
     static func focusSpring(_ animations: @escaping () -> Void,
                             completion: ((Bool) -> Void)? = nil) {
         UIView.animate(
-            withDuration: 0.32,
+            withDuration: 0.34,
             delay: 0,
-            usingSpringWithDamping: 0.72,
-            initialSpringVelocity: 0.5,
+            usingSpringWithDamping: 0.68,
+            initialSpringVelocity: 0.9,
             options: [.allowUserInteraction, .beginFromCurrentState],
             animations: animations,
             completion: completion

@@ -295,10 +295,27 @@ final class HeroBannerView: UIView {
             } else {
                 self.imageView.image = backdrop
                 applyText()
+                // First population: the billboard composes itself — image
+                // fades up from black while the editorial column cascades in.
+                // The app opens like a film, not a form.
+                if !self.didEntrance {
+                    self.didEntrance = true
+                    self.imageView.alpha = 0
+                    UIView.animate(withDuration: 1.0, delay: 0,
+                                   options: [.curveEaseOut, .allowUserInteraction]) {
+                        self.imageView.alpha = 1
+                    }
+                    let titleView: UIView = self.logoImageView.isHidden ? self.titleLabel : self.logoImageView
+                    Motion.cascade([titleView, self.metaLabel, self.overviewLabel],
+                                   distance: 24, stagger: 0.09, delay: 0.25)
+                }
             }
             self.startKenBurns()
         }
     }
+
+    /// One-shot flag for the boot entrance animation.
+    private var didEntrance = false
 
     /// Slow push-in on the backdrop for the duration of the slide's dwell —
     /// the billboard breathes instead of sitting frozen.

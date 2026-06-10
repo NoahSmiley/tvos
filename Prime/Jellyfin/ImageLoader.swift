@@ -32,7 +32,11 @@ final class ImageLoader {
             let newTask = Task<UIImage?, Never> { [weak self] in
                 do {
                     let (data, _) = try await URLSession.shared.data(from: url)
-                    guard let image = UIImage(data: data) else { return nil }
+                    guard let decoded = UIImage(data: data) else { return nil }
+                    // Force-decode here, off the main thread. UIImage(data:)
+                    // defers JPEG decode to first *render* — which is the main
+                    // thread, mid-scroll: one frame hitch per new card.
+                    let image = decoded.preparingForDisplay() ?? decoded
                     // Cost reflects the *decoded* footprint (≈ w·h·4), not the
                     // compressed download size, so NSCache's totalCostLimit
                     // tracks real memory pressure and evicts on time.

@@ -147,8 +147,14 @@ final class LiveTVCard: UIButton {
         loadTask = Task {
             let img = await ImageLoader.shared.loadImage(from: url)
             if !Task.isCancelled, let img {
-                // Check if image is very dark — if so, use it as template to render white
-                if img.isDark {
+                // Pixel analysis decodes the bitmap — keep it off the main actor.
+                let (isDark, dominant) = await Task.detached(priority: .utility) {
+                    (img.isDark, img.dominantColor)
+                }.value
+                guard !Task.isCancelled else { return }
+
+                // Very dark logos render white via template mode
+                if isDark {
                     logoImageView.image = img.withRenderingMode(.alwaysTemplate)
                     logoImageView.tintColor = .white
                 } else {
@@ -156,8 +162,8 @@ final class LiveTVCard: UIButton {
                     logoImageView.tintColor = nil
                 }
 
-                // Extract dominant color for gradient background
-                let color = img.dominantColor ?? UIColor(white: 0.15, alpha: 1)
+                // Dominant color drives the gradient background
+                let color = dominant ?? UIColor(white: 0.15, alpha: 1)
                 let darkColor = color.withAlphaComponent(0.4)
                 gradientLayer.colors = [darkColor.cgColor, AppTheme.background.cgColor]
             }

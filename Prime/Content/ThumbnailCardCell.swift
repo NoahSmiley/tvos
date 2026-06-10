@@ -136,10 +136,11 @@ final class ThumbnailCardCell: UICollectionViewCell {
         // Progress
         if let percentage = item.userData?.playedPercentage, percentage > 0 {
             progressBar.isHidden = false
-            layoutIfNeeded()
-            progressWidthConstraint?.constant = progressBar.bounds.width * CGFloat(percentage / 100.0)
+            progressFraction = CGFloat(percentage / 100.0)
+            setNeedsLayout()
         } else {
             progressBar.isHidden = true
+            progressFraction = 0
         }
 
         // Load thumbnail — use backdrop for episodes (horizontal), fall back to primary
@@ -158,7 +159,17 @@ final class ThumbnailCardCell: UICollectionViewCell {
         loadTask?.cancel()
         thumbImageView.image = nil
         progressBar.isHidden = true
+        progressFraction = 0
         removeFocusParallax()
+    }
+
+    /// Progress fill driven from layout, never from a forced synchronous
+    /// layout pass inside configure (a scroll-path hitch).
+    private var progressFraction: CGFloat = 0
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        progressWidthConstraint?.constant = thumbContainer.bounds.width * progressFraction
     }
 
     // MARK: - Focus

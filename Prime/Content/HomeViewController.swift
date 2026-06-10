@@ -289,15 +289,15 @@ final class HomeViewController: UIViewController {
 
         if wasHidden && !items.isEmpty, let wrapper = row.superview {
             wrapper.alpha = 0
-            wrapper.transform = CGAffineTransform(translationX: 0, y: 28)
-            // Small per-row delay creates the cascade as rows arrive.
-            let delay = Double(revealedRowCount) * 0.06
+            wrapper.transform = CGAffineTransform(translationX: 0, y: 36)
+            // Small per-row delay creates the cascade as rows arrive; the
+            // spring gives each shelf a settled landing instead of a slide.
+            let delay = Double(revealedRowCount) * 0.07
             revealedRowCount += 1
-            UIView.animate(withDuration: Motion.standard, delay: delay,
-                           options: [.curveEaseOut, .allowUserInteraction]) {
+            Motion.settle({
                 wrapper.alpha = 1
                 wrapper.transform = .identity
-            }
+            }, delay: delay)
         }
     }
 

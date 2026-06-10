@@ -350,7 +350,7 @@ final class RootViewController: UIViewController {
                 UIView.animate(withDuration: 0.4, delay: 0,
                                options: [.curveEaseIn, .allowUserInteraction]) {
                     departing.alpha = 0
-                    departing.transform = CGAffineTransform(scaleX: 0.97, y: 0.97)
+                    departing.transform = CGAffineTransform(scaleX: 0.94, y: 0.94)
                 }
             }
 
@@ -362,12 +362,12 @@ final class RootViewController: UIViewController {
                 snapshot.frame = sourceView.convert(sourceView.bounds, to: view)
                 view.insertSubview(snapshot, aboveSubview: contentContainerView)
 
-                UIView.animate(withDuration: 0.6, delay: 0,
-                               usingSpringWithDamping: 0.9, initialSpringVelocity: 0.4,
+                UIView.animate(withDuration: 0.65, delay: 0,
+                               usingSpringWithDamping: 0.88, initialSpringVelocity: 0.5,
                                options: [.curveEaseInOut, .allowUserInteraction]) {
                     snapshot.center = CGPoint(x: self.view.bounds.midX,
-                                              y: self.view.bounds.midY * 0.8)
-                    snapshot.transform = CGAffineTransform(scaleX: 2.6, y: 2.6)
+                                              y: self.view.bounds.midY * 0.75)
+                    snapshot.transform = CGAffineTransform(scaleX: 3.0, y: 3.0)
                     snapshot.alpha = 0
                 } completion: { _ in
                     snapshot.removeFromSuperview()
@@ -416,19 +416,35 @@ final class RootViewController: UIViewController {
 
     // MARK: - Back Button
 
+    /// Menu/Back must be consumed in BOTH press phases. The system's
+    /// suspend-to-home behavior is driven by `pressesEnded` — swallowing only
+    /// `pressesBegan` looks fine in the simulator (Esc key mapping) but on
+    /// real hardware the app exits anyway when the release reaches super.
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        for press in presses {
-            if press.type == .menu {
-                if !navigationStack.isEmpty {
-                    goBack()
-                    return
-                }
-                // On a root tab — don't exit the app, do nothing
-                // (tvOS will only exit if we call super)
-                return
-            }
+        if presses.contains(where: { $0.type == .menu }) {
+            // Act on release; just swallow the press here.
+            return
         }
         super.pressesBegan(presses, with: event)
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        for press in presses where press.type == .menu {
+            if !navigationStack.isEmpty {
+                goBack()
+            } else if !focusIsInSidebar {
+                // At a tab root: Back retreats to the rail first — one more
+                // Back from the rail is the user's deliberate exit.
+                focusIsInSidebar = true
+                setNeedsFocusUpdate()
+                updateFocusIfNeeded()
+            } else {
+                // Focus already on the rail — allow the system exit.
+                super.pressesEnded(presses, with: event)
+            }
+            return
+        }
+        super.pressesEnded(presses, with: event)
     }
 }
 

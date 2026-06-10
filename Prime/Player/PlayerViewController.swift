@@ -105,9 +105,15 @@ final class PlayerViewController: AVPlayerViewController {
         statusObserver?.invalidate()
     }
 
-    /// Consume the Menu press so it dismisses the player instead of bubbling
-    /// up to RootViewController and changing tabs underneath us.
+    /// Consume Menu in BOTH phases (the system exit hooks `pressesEnded`) so
+    /// it dismisses the player instead of bubbling to the system or changing
+    /// tabs underneath us. Action runs on release.
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if presses.contains(where: { $0.type == .menu }) { return }
+        super.pressesBegan(presses, with: event)
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         for press in presses where press.type == .menu {
             // If the Up Next card is up, Menu dismisses the card (cancels
             // auto-advance) and returns to the credits, not out of the player.
@@ -120,7 +126,7 @@ final class PlayerViewController: AVPlayerViewController {
             dismiss(animated: true)
             return
         }
-        super.pressesBegan(presses, with: event)
+        super.pressesEnded(presses, with: event)
     }
 
     // MARK: - Overlay Buttons

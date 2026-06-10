@@ -223,11 +223,11 @@ final class EpisodeRowView: UIView {
         badgeContainer.alpha = dim
 
         // Progress bar only shows for partially-watched (and never on watched).
+        // Width derives from the fixed thumb size — no forced layout needed.
         if !isWatched,
            let percentage = episode.userData?.playedPercentage,
            percentage > 0, percentage < 100 {
             progressBar.isHidden = false
-            layoutIfNeeded()
             progressWidthConstraint?.constant = (thumbWidth - 12) * CGFloat(percentage / 100.0)
         } else {
             progressBar.isHidden = true
