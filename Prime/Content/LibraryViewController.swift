@@ -96,6 +96,11 @@ final class LibraryViewController: UIViewController {
         ])
     }
 
+    /// Entering the library lands on the grid, not whatever wins geometry.
+    override var preferredFocusEnvironments: [UIFocusEnvironment] {
+        items.isEmpty ? super.preferredFocusEnvironments : [collectionView]
+    }
+
     private func loadItems(startIndex: Int = 0) {
         guard !isLoading, JellyfinAPI.shared.isAuthenticated else { return }
         isLoading = true
@@ -176,7 +181,8 @@ extension LibraryViewController: UICollectionViewDataSource, UICollectionViewDel
             let vc: UIViewController = item.type == "BoxSet"
                 ? CollectionViewController(item: item)
                 : DetailViewController(item: item)
-            rootVC.showDetail(vc)
+            let source = (collectionView.cellForItem(at: indexPath) as? MediaCardCell)?.zoomSourceView
+            rootVC.showDetail(vc, from: source)
         }
     }
 }

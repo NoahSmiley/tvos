@@ -14,6 +14,8 @@ final class HeroBannerView: UIView {
     private let metaLabel = UILabel()
     private let overviewLabel = UILabel()
     private let watchButton = FocusableButton()
+    private let detailsButton = FocusableButton()
+    private let buttonRow = UIStackView()
     private let dotsStack = UIStackView()
 
     private var items: [JellyfinItem] = []
@@ -118,12 +120,20 @@ final class HeroBannerView: UIView {
         overviewLabel.translatesAutoresizingMaskIntoConstraints = false
         cardView.addSubview(overviewLabel)
 
-        // Watch Now button — FocusableButton for the strong, consistent focus
-        // treatment used across the app.
-        watchButton.style(title: "Watch Now", icon: "play.fill", isPrimary: true)
+        // Action row — "Play" starts playback immediately; "Details" browses.
+        // A play-labelled button that opened a browse page was a small lie.
+        watchButton.style(title: "Play", icon: "play.fill", isPrimary: true)
         watchButton.addTarget(self, action: #selector(watchTapped), for: .primaryActionTriggered)
-        watchButton.translatesAutoresizingMaskIntoConstraints = false
-        cardView.addSubview(watchButton)
+
+        detailsButton.style(title: "Details", icon: "info.circle", isPrimary: false)
+        detailsButton.addTarget(self, action: #selector(detailsTapped), for: .primaryActionTriggered)
+
+        buttonRow.axis = .horizontal
+        buttonRow.spacing = 16
+        buttonRow.addArrangedSubview(watchButton)
+        buttonRow.addArrangedSubview(detailsButton)
+        buttonRow.translatesAutoresizingMaskIntoConstraints = false
+        cardView.addSubview(buttonRow)
 
         // Page indicators — thin bars, bottom-right
         dotsStack.axis = .horizontal
@@ -167,18 +177,18 @@ final class HeroBannerView: UIView {
 
             // Synopsis
             overviewLabel.leadingAnchor.constraint(equalTo: cardView.leadingAnchor, constant: lead),
-            overviewLabel.bottomAnchor.constraint(equalTo: watchButton.topAnchor, constant: -28),
+            overviewLabel.bottomAnchor.constraint(equalTo: buttonRow.topAnchor, constant: -28),
             overviewLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 860),
 
-            // Watch button — sits in the lower third, well clear of the card's
+            // Action row — sits in the lower third, well clear of the card's
             // bottom edge so the lower ~160pt stays pure fade for the first
             // content row to overlap into.
-            watchButton.leadingAnchor.constraint(equalTo: cardView.leadingAnchor, constant: lead),
-            watchButton.bottomAnchor.constraint(equalTo: cardView.bottomAnchor, constant: -190),
+            buttonRow.leadingAnchor.constraint(equalTo: cardView.leadingAnchor, constant: lead),
+            buttonRow.bottomAnchor.constraint(equalTo: cardView.bottomAnchor, constant: -190),
 
             // Page indicators
             dotsStack.trailingAnchor.constraint(equalTo: cardView.trailingAnchor, constant: -Layout.trailingPadding),
-            dotsStack.centerYAnchor.constraint(equalTo: watchButton.centerYAnchor)
+            dotsStack.centerYAnchor.constraint(equalTo: buttonRow.centerYAnchor)
         ])
     }
 
@@ -317,6 +327,11 @@ final class HeroBannerView: UIView {
     // MARK: - Actions
 
     @objc private func watchTapped() {
+        guard currentIndex < items.count else { return }
+        delegate?.heroBannerDidRequestPlay(items[currentIndex])
+    }
+
+    @objc private func detailsTapped() {
         guard currentIndex < items.count else { return }
         delegate?.heroBannerDidSelectItem(items[currentIndex])
     }

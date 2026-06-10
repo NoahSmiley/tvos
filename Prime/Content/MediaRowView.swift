@@ -138,7 +138,9 @@ extension MediaRowView: UICollectionViewDataSource, UICollectionViewDelegate {
         if let onSelect {
             onSelect(item)
         } else {
-            delegate?.mediaRowDidSelectItem(item)
+            let source = (collectionView.cellForItem(at: indexPath) as? MediaCardCell)?.zoomSourceView
+                ?? collectionView.cellForItem(at: indexPath)
+            delegate?.mediaRowDidSelectItem(item, from: source)
         }
     }
 }

@@ -434,6 +434,29 @@ final class JellyfinAPI {
         await autoLogin()
     }
 
+    // MARK: - Favorites
+
+    /// Adds or removes an item from the user's favorites — backs "My List".
+    func setFavorite(itemId: String, favorite: Bool) async throws {
+        guard let userId else { throw JellyfinError.notConfigured }
+        try await send(method: favorite ? "POST" : "DELETE",
+                       path: "Users/\(userId)/FavoriteItems/\(itemId)")
+    }
+
+    /// Bodyless request for verb-style endpoints (favorite/unfavorite).
+    private func send(method: String, path: String) async throws {
+        guard let url = buildURL(path: path) else { throw JellyfinError.notConfigured }
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.setValue(authHeader, forHTTPHeaderField: "X-Emby-Authorization")
+        let (_, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw JellyfinError.networkError }
+        if http.statusCode == 401 { throw JellyfinError.unauthorized }
+        guard (200...299).contains(http.statusCode) else {
+            throw JellyfinError.serverError(http.statusCode)
+        }
+    }
+
     // MARK: - Images
 
     func imageURL(itemId: String, imageType: String, maxWidth: Int = 600) -> URL? {

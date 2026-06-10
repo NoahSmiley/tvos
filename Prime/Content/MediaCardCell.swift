@@ -163,6 +163,9 @@ final class MediaCardCell: UICollectionViewCell {
     /// Dominant poster color, surfaced for the app's ambient-background bleed.
     private(set) var ambientColor: UIColor?
 
+    /// The artwork view the detail-page zoom transition launches from.
+    var zoomSourceView: UIView { posterContainer }
+
     override func prepareForReuse() {
         super.prepareForReuse()
         loadTask?.cancel()

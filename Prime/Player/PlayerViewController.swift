@@ -77,6 +77,14 @@ final class PlayerViewController: AVPlayerViewController {
         self.nextEpisode = episode
     }
 
+    /// Item backing the system info panel (swipe down during playback):
+    /// synopsis, episode context, and artwork.
+    private var infoItem: JellyfinItem?
+
+    func configureInfoPanel(from item: JellyfinItem) {
+        self.infoItem = item
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         setupOverlayButtons()
@@ -138,17 +146,27 @@ final class PlayerViewController: AVPlayerViewController {
         config.title = title
         config.image = UIImage(systemName: icon)
         config.imagePadding = 10
-        config.baseForegroundColor = .white
-        config.baseBackgroundColor = UIColor(white: 0.15, alpha: 0.9)
         config.cornerStyle = .capsule
         config.contentInsets = NSDirectionalEdgeInsets(top: 16, leading: 28, bottom: 16, trailing: 28)
-        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attr in
-            var attr = attr
-            attr.font = AppTheme.font(24, weight: .bold)
-            return attr
-        }
         config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 18, weight: .bold)
         button.configuration = config
+
+        // Same focus language as the rest of the app: dark glass at rest,
+        // solid white when the engine lands on it.
+        button.configurationUpdateHandler = { btn in
+            guard var config = btn.configuration else { return }
+            let focused = btn.isFocused
+            config.baseForegroundColor = focused ? .black : .white
+            config.baseBackgroundColor = focused ? .white : UIColor(white: 0.12, alpha: 0.85)
+            config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attr in
+                var attr = attr
+                attr.font = AppTheme.font(24, weight: .semibold)
+                attr.foregroundColor = focused ? .black : .white
+                return attr
+            }
+            btn.configuration = config
+            btn.transform = focused ? CGAffineTransform(scaleX: 1.05, y: 1.05) : .identity
+        }
     }
 
     // MARK: - Setup
@@ -185,10 +203,49 @@ final class PlayerViewController: AVPlayerViewController {
         avPlayer.automaticallyWaitsToMinimizeStalling = false
         player = avPlayer
 
-        let titleItem = AVMutableMetadataItem()
-        titleItem.identifier = .commonIdentifierTitle
-        titleItem.value = mediaTitle as NSString
-        playerItem.externalMetadata = [titleItem]
+        playerItem.externalMetadata = buildMetadata()
+
+        // Artwork loads async; append it to the info panel when it lands.
+        if let info = infoItem {
+            let artworkURL = info.bestPosterURL
+            Task { [weak self, weak playerItem] in
+                guard let image = await ImageLoader.shared.loadImage(from: artworkURL),
+                      let data = image.jpegData(compressionQuality: 0.85),
+                      let self, let playerItem else { return }
+                let art = AVMutableMetadataItem()
+                art.identifier = .commonIdentifierArtwork
+                art.value = data as NSData
+                art.dataType = kCMMetadataBaseDataType_JPEG as String
+                playerItem.externalMetadata = self.buildMetadata() + [art]
+            }
+        }
+    }
+
+    /// Title, episode context, and synopsis for the system info panel — the
+    /// pane premium apps never leave empty.
+    private func buildMetadata() -> [AVMetadataItem] {
+        var items: [AVMetadataItem] = []
+
+        let title = AVMutableMetadataItem()
+        title.identifier = .commonIdentifierTitle
+        title.value = mediaTitle as NSString
+        items.append(title)
+
+        if let info = infoItem {
+            if let overview = info.overview, !overview.isEmpty {
+                let desc = AVMutableMetadataItem()
+                desc.identifier = .commonIdentifierDescription
+                desc.value = overview as NSString
+                items.append(desc)
+            }
+            if info.type == "Episode", let series = info.seriesName {
+                let subtitle = AVMutableMetadataItem()
+                subtitle.identifier = .iTunesMetadataTrackSubTitle
+                subtitle.value = series as NSString
+                items.append(subtitle)
+            }
+        }
+        return items
     }
 
     // MARK: - Playback

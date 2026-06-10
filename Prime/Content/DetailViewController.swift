@@ -92,6 +92,8 @@ final class DetailViewController: UIViewController {
                 let fresh = try await JellyfinAPI.shared.getItem(id: self.item.id)
                 if Task.isCancelled { return }
                 self.item = fresh
+                self.isFavorite = fresh.userData?.isFavorite ?? false
+                self.updateListButton()
 
                 if self.item.type == "Series" {
                     await self.refreshNextUpEpisode()
@@ -327,7 +329,9 @@ final class DetailViewController: UIViewController {
         playButton.addTarget(self, action: #selector(playTapped), for: .primaryActionTriggered)
         buttonStack.addArrangedSubview(playButton)
 
-        listButton.style(title: "My List", icon: "plus", isPrimary: false)
+        isFavorite = item.userData?.isFavorite ?? false
+        updateListButton()
+        listButton.addTarget(self, action: #selector(listTapped), for: .primaryActionTriggered)
         buttonStack.addArrangedSubview(listButton)
 
         contentStack.addArrangedSubview(buttonStack)
@@ -667,6 +671,7 @@ final class DetailViewController: UIViewController {
         Log.debug(.detail, "Play \(displayTitle) startTicks=\(startTicks / 10_000_000)s")
         let playerVC = PlayerViewController(streamURL: url, itemId: episode.id, title: displayTitle, startPositionTicks: startTicks)
         playerVC.configureChapters(from: episode)
+        playerVC.configureInfoPanel(from: episode)
 
         // Find next episode
         if let idx = episodes.firstIndex(where: { $0.id == episode.id }), idx + 1 < episodes.count {
@@ -678,6 +683,35 @@ final class DetailViewController: UIViewController {
         }
 
         present(playerVC, animated: true)
+    }
+
+    // MARK: - My List
+
+    private var isFavorite = false
+
+    private func updateListButton() {
+        listButton.style(title: isFavorite ? "In My List" : "My List",
+                         icon: isFavorite ? "checkmark" : "plus",
+                         isPrimary: false)
+    }
+
+    /// Optimistic toggle — the UI flips immediately and reverts if the server
+    /// write fails.
+    @objc private func listTapped() {
+        isFavorite.toggle()
+        updateListButton()
+        let target = isFavorite
+        track(Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await JellyfinAPI.shared.setFavorite(itemId: self.item.id, favorite: target)
+            } catch {
+                Log.error(.detail, "setFavorite: \(error)")
+                guard !Task.isCancelled else { return }
+                self.isFavorite = !target
+                self.updateListButton()
+            }
+        })
     }
 
     // MARK: - Actions
@@ -694,6 +728,7 @@ final class DetailViewController: UIViewController {
             startPositionTicks: item.userData?.playbackPositionTicks ?? 0
         )
         playerVC.configureChapters(from: item)
+        playerVC.configureInfoPanel(from: item)
         present(playerVC, animated: true)
     }
 

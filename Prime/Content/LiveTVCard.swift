@@ -14,6 +14,11 @@ final class LiveTVCard: UIButton {
     private let liveBadge = UILabel()
     private var loadTask: Task<Void, Never>?
 
+    /// Elapsed progress of the current program — hidden until EPG resolves.
+    private let progressTrack = UIView()
+    private let progressFill = UIView()
+    private var progressWidthConstraint: NSLayoutConstraint?
+
     private let gradientLayer = CAGradientLayer()
 
     init(stream: XtreamStream, cleanName: String, allStreamsCache: [Int: XtreamStream]) {
@@ -73,9 +78,29 @@ final class LiveTVCard: UIButton {
         channelNameLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(channelNameLabel)
 
+        progressTrack.backgroundColor = UIColor(white: 1, alpha: 0.14)
+        progressTrack.isHidden = true
+        progressTrack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(progressTrack)
+
+        progressFill.backgroundColor = UIColor(white: 1, alpha: 0.85)
+        progressFill.translatesAutoresizingMaskIntoConstraints = false
+        progressTrack.addSubview(progressFill)
+        let pw = progressFill.widthAnchor.constraint(equalToConstant: 0)
+        progressWidthConstraint = pw
+
         NSLayoutConstraint.activate([
             widthAnchor.constraint(equalToConstant: 280),
             heightAnchor.constraint(equalToConstant: 240),
+
+            progressTrack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            progressTrack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            progressTrack.bottomAnchor.constraint(equalTo: bottomAnchor),
+            progressTrack.heightAnchor.constraint(equalToConstant: 4),
+            progressFill.topAnchor.constraint(equalTo: progressTrack.topAnchor),
+            progressFill.leadingAnchor.constraint(equalTo: progressTrack.leadingAnchor),
+            progressFill.bottomAnchor.constraint(equalTo: progressTrack.bottomAnchor),
+            pw,
 
             logoImageView.centerXAnchor.constraint(equalTo: centerXAnchor),
             logoImageView.centerYAnchor.constraint(equalTo: centerYAnchor, constant: -30),
@@ -163,6 +188,17 @@ final class LiveTVCard: UIButton {
             infoParts.append("\(mins)m left")
         }
         programInfoLabel.text = infoParts.joined(separator: " | ")
+
+        // Elapsed bar along the card's bottom edge.
+        if let startDate = formatter.date(from: program.start),
+           let endDate = formatter.date(from: program.end),
+           endDate > startDate {
+            let elapsed = Date().timeIntervalSince(startDate)
+            let total = endDate.timeIntervalSince(startDate)
+            let fraction = min(max(elapsed / total, 0), 1)
+            progressWidthConstraint?.constant = 280 * fraction
+            progressTrack.isHidden = false
+        }
     }
 
     override func layoutSubviews() {

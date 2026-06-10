@@ -56,6 +56,24 @@ final class LiveTVViewController: UIViewController {
         if !categorySections.isEmpty { rebuildUI() }
     }
 
+    /// Entering this page lands on the first channel card — a geometric focus
+    /// search can fail here because the nearest cards sit under the expanded
+    /// nav rail.
+    override var preferredFocusEnvironments: [UIFocusEnvironment] {
+        if let card = firstFocusableCard() { return [card] }
+        return super.preferredFocusEnvironments
+    }
+
+    private func firstFocusableCard() -> UIView? {
+        var queue: [UIView] = sectionViews
+        while !queue.isEmpty {
+            let v = queue.removeFirst()
+            if v is LiveTVCard { return v }
+            queue.append(contentsOf: v.subviews)
+        }
+        return nil
+    }
+
     // MARK: - Layout
 
     private func setupLayout() {
@@ -189,9 +207,7 @@ final class LiveTVViewController: UIViewController {
                     }
                 }
 
-                removeSkeleton()
-
-                // Step 3: Load each section's streams in parallel, show each as it arrives
+                // Step 3: Load each section's streams in parallel
                 await withTaskGroup(of: (String, [XtreamStream]).self) { group in
                     for section in sectionCatIds {
                         group.addTask {
@@ -226,15 +242,20 @@ final class LiveTVViewController: UIViewController {
 
                         if !deduped.isEmpty {
                             categorySections.append((name: sectionName, streams: deduped))
-                            // Re-sort sections to match our preferred order
-                            let order = Self.sectionOrder.map { $0.name }
-                            categorySections.sort { a, b in
-                                (order.firstIndex(of: a.name) ?? 99) < (order.firstIndex(of: b.name) ?? 99)
-                            }
-                            rebuildUI()
                         }
                     }
                 }
+
+                // Build the UI once after all sections land. Rebuilding per
+                // arrival tore down and recreated every card (hundreds of
+                // views) for each of the ~8 sections — thousands of focus
+                // environments churning while the user tried to navigate.
+                let order = Self.sectionOrder.map { $0.name }
+                categorySections.sort { a, b in
+                    (order.firstIndex(of: a.name) ?? 99) < (order.firstIndex(of: b.name) ?? 99)
+                }
+                removeSkeleton()
+                rebuildUI()
 
                 // Step 4: Load EPG for all channels
                 loadEPGForAllChannels()

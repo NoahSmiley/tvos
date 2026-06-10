@@ -111,6 +111,12 @@ final class HomeViewController: UIViewController {
         heroBanner.setHeight(view.bounds.height * 0.72)
     }
 
+    /// Entering Home always lands on the hero (when populated) instead of
+    /// whichever card happens to win the geometric focus search.
+    override var preferredFocusEnvironments: [UIFocusEnvironment] {
+        heroBanner.isHidden ? super.preferredFocusEnvironments : [heroBanner]
+    }
+
     private func setupSkeletons() {
         let styles: [SkeletonRowView.SkeletonStyle] = [.poster, .poster, .thumbnail]
         for style in styles {
@@ -313,6 +319,7 @@ final class HomeViewController: UIViewController {
             startPositionTicks: item.userData?.playbackPositionTicks ?? 0
         )
         playerVC.configureChapters(from: item)
+        playerVC.configureInfoPanel(from: item)
         present(playerVC, animated: true)
     }
 
@@ -369,8 +376,32 @@ final class HomeViewController: UIViewController {
 // MARK: - Hero Delegate
 
 extension HomeViewController: HeroBannerDelegate {
+    /// Hero "Play": movies and episodes play immediately at their resume
+    /// position; series resolve their next-up episode first (falling back to
+    /// S01E01), matching the detail page's Play behavior.
+    func heroBannerDidRequestPlay(_ item: JellyfinItem) {
+        if item.type == "Series" {
+            track(Task { [weak self] in
+                guard let self else { return }
+                do {
+                    var chosen = try await JellyfinAPI.shared.getNextUp(seriesId: item.id)
+                    if chosen == nil {
+                        chosen = try await JellyfinAPI.shared.getFirstEpisode(seriesId: item.id)
+                    }
+                    guard let episode = chosen, !Task.isCancelled else { return }
+                    let fresh = (try? await JellyfinAPI.shared.getItem(id: episode.id)) ?? episode
+                    self.resumePlayback(of: fresh)
+                } catch {
+                    Log.error(.home, "hero play: \(error)")
+                }
+            })
+        } else {
+            resumePlayback(of: item)
+        }
+    }
+
     func heroBannerDidSelectItem(_ item: JellyfinItem) {
-        mediaRowDidSelectItem(item)
+        mediaRowDidSelectItem(item, from: nil)
     }
 }
 
@@ -386,7 +417,7 @@ extension HomeViewController: UIScrollViewDelegate {
 }
 
 extension HomeViewController: MediaRowDelegate {
-    func mediaRowDidSelectItem(_ item: JellyfinItem) {
+    func mediaRowDidSelectItem(_ item: JellyfinItem, from sourceView: UIView?) {
         guard let rootVC = parent as? RootViewController else { return }
 
         // For episodes (continue watching), load the series detail page
@@ -394,15 +425,15 @@ extension HomeViewController: MediaRowDelegate {
             Task {
                 do {
                     let series = try await JellyfinAPI.shared.getItem(id: seriesId)
-                    rootVC.showDetail(DetailViewController(item: series))
+                    rootVC.showDetail(DetailViewController(item: series), from: sourceView)
                 } catch {
-                    rootVC.showDetail(DetailViewController(item: item))
+                    rootVC.showDetail(DetailViewController(item: item), from: sourceView)
                 }
             }
         } else if item.type == "BoxSet" {
-            rootVC.showDetail(CollectionViewController(item: item))
+            rootVC.showDetail(CollectionViewController(item: item), from: sourceView)
         } else {
-            rootVC.showDetail(DetailViewController(item: item))
+            rootVC.showDetail(DetailViewController(item: item), from: sourceView)
         }
     }
 }

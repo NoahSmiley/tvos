@@ -196,9 +196,15 @@ final class RootViewController: UIViewController {
             // Ambient bleed is a content affordance; fade it out in the sidebar.
             AmbientBackground.shared.clear()
 
-            // Content guide points back to last focused content view
+            // Content guide points back to last focused content view. Fall
+            // back to the content VC itself (not its container view) so the
+            // VC's preferredFocusEnvironments decides the landing spot —
+            // a bare geometric search can fail on pages whose nearest
+            // focusables sit under the expanded rail.
             if let saved = lastFocusedContentView, saved.window != nil, saved.canBecomeFocused {
                 contentFocusGuide.preferredFocusEnvironments = [saved]
+            } else if let content = currentContentVC {
+                contentFocusGuide.preferredFocusEnvironments = [content]
             } else {
                 contentFocusGuide.preferredFocusEnvironments = [contentContainerView]
             }
@@ -250,6 +256,7 @@ final class RootViewController: UIViewController {
     func navigateTo(_ destination: SidebarDestination) {
         // Don't reload if we're already on this tab
         guard destination != currentDestination else { return }
+        Log.info(.app, "navigateTo \(destination)")
         currentDestination = destination
 
         // Use cached VC if available, otherwise create new
@@ -278,8 +285,11 @@ final class RootViewController: UIViewController {
         transitionToContent(newVC)
     }
 
-    /// Push a detail view into the content area (keeps sidebar visible)
-    func showDetail(_ detailVC: UIViewController) {
+    /// Push a detail view into the content area (keeps sidebar visible).
+    /// Pass the tapped card's artwork as `sourceView` to get the zoom
+    /// transition — the artwork lifts off the shelf and dissolves into the
+    /// incoming page.
+    func showDetail(_ detailVC: UIViewController, from sourceView: UIView? = nil) {
         // Save current state to stack before navigating, including the currently
         // focused view. We track focus ourselves in didUpdateFocus
         // (`lastTrackedFocusedView`) instead of the deprecated
@@ -289,7 +299,7 @@ final class RootViewController: UIViewController {
         }
         currentDestination = nil
         lastFocusedContentView = nil
-        transitionToContent(detailVC)
+        transitionToContent(detailVC, zoomFrom: sourceView)
     }
 
     /// Go back to the previous page in the navigation stack
@@ -315,7 +325,7 @@ final class RootViewController: UIViewController {
         updateFocusIfNeeded()
     }
 
-    private func transitionToContent(_ newVC: UIViewController) {
+    private func transitionToContent(_ newVC: UIViewController, zoomFrom sourceView: UIView? = nil) {
         let oldVC = currentContentVC
 
         if newVC.parent !== self {
@@ -323,9 +333,6 @@ final class RootViewController: UIViewController {
         }
         if newVC.view.superview !== contentContainerView {
             newVC.view.alpha = 0
-            // Subtle rise-and-fade — content settles into place rather than
-            // hard-cutting, which reads as more considered/premium.
-            newVC.view.transform = CGAffineTransform(translationX: 0, y: 24)
             contentContainerView.addSubview(newVC.view)
             newVC.view.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([
@@ -335,10 +342,36 @@ final class RootViewController: UIViewController {
                 newVC.view.bottomAnchor.constraint(equalTo: contentContainerView.bottomAnchor)
             ])
 
-            UIView.animate(withDuration: Motion.standard, delay: 0,
-                           options: [.curveEaseOut, .allowUserInteraction]) {
-                newVC.view.alpha = 1
-                newVC.view.transform = .identity
+            if let sourceView, sourceView.window != nil,
+               let snapshot = sourceView.snapshotView(afterScreenUpdates: false) {
+                // Zoom transition: the tapped artwork lifts off the shelf,
+                // grows toward the viewer and dissolves as the page arrives.
+                snapshot.frame = sourceView.convert(sourceView.bounds, to: view)
+                view.insertSubview(snapshot, aboveSubview: contentContainerView)
+
+                UIView.animate(withDuration: 0.55, delay: 0,
+                               usingSpringWithDamping: 1.0, initialSpringVelocity: 0.2,
+                               options: [.curveEaseInOut, .allowUserInteraction]) {
+                    snapshot.center = CGPoint(x: self.view.bounds.midX,
+                                              y: self.view.bounds.midY * 0.85)
+                    snapshot.transform = CGAffineTransform(scaleX: 2.4, y: 2.4)
+                    snapshot.alpha = 0
+                } completion: { _ in
+                    snapshot.removeFromSuperview()
+                }
+                UIView.animate(withDuration: Motion.standard, delay: 0.08,
+                               options: [.curveEaseOut, .allowUserInteraction]) {
+                    newVC.view.alpha = 1
+                }
+            } else {
+                // Subtle rise-and-fade — content settles into place rather
+                // than hard-cutting.
+                newVC.view.transform = CGAffineTransform(translationX: 0, y: 24)
+                UIView.animate(withDuration: Motion.standard, delay: 0,
+                               options: [.curveEaseOut, .allowUserInteraction]) {
+                    newVC.view.alpha = 1
+                    newVC.view.transform = .identity
+                }
             }
         }
         newVC.didMove(toParent: self)
@@ -378,12 +411,16 @@ final class RootViewController: UIViewController {
 // MARK: - SidebarDelegate
 
 extension RootViewController: SidebarDelegate {
+    /// Selecting a rail item commits to it: the rail collapses and focus
+    /// hands off to the content page. Keeping the rail expanded made content
+    /// entry depend on focusing items *under* the 400pt rail, which the focus
+    /// engine treats as occluded — movements silently died.
     func sidebarDidSelectDestination(_ destination: SidebarDestination) {
         navigateTo(destination)
-        if destination == .search {
-            animateSidebar(expanded: false)
-            focusIsInSidebar = false
-        }
+        animateSidebar(expanded: false)
+        focusIsInSidebar = false
+        setNeedsFocusUpdate()
+        updateFocusIfNeeded()
     }
 
     func sidebarDidRequestToggle() {
