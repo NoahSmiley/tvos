@@ -27,6 +27,7 @@ final class LiveTVChannelCell: UICollectionViewCell {
     private var progressWidthConstraint: NSLayoutConstraint?
 
     private let gradientLayer = CAGradientLayer()
+    private let textScrim = CAGradientLayer()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -59,6 +60,12 @@ final class LiveTVChannelCell: UICollectionViewCell {
         backdropDim.alpha = 0
         backdropDim.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(backdropDim)
+
+        // Bottom scrim under the text zone — program titles read over any
+        // brand color or captured still.
+        textScrim.colors = [UIColor.clear.cgColor, UIColor.black.withAlphaComponent(0.62).cgColor]
+        textScrim.locations = [0.38, 1.0]
+        contentView.layer.addSublayer(textScrim)
 
         logoImageView.contentMode = .scaleAspectFit
         logoImageView.clipsToBounds = true
@@ -138,7 +145,11 @@ final class LiveTVChannelCell: UICollectionViewCell {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         gradientLayer.frame = contentView.bounds
+        textScrim.frame = contentView.bounds
+        CATransaction.commit()
         progressWidthConstraint?.constant = contentView.bounds.width * progressFraction
     }
 

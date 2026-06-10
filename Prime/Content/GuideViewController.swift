@@ -31,6 +31,7 @@ final class GuideViewController: UIViewController {
     private let collectionView: UICollectionView
     private let rulerScroll = UIScrollView()
     private let rulerContent = UIView()
+    private let gridScroll = UIScrollView()
     private let nowLine = UIView()
     private var masterOffset: CGFloat = 90 * GuideViewController.scale
     private var nowLineTimer: Timer?
@@ -65,8 +66,8 @@ final class GuideViewController: UIViewController {
 
         let layout = UICollectionViewFlowLayout()
         layout.scrollDirection = .vertical
-        layout.minimumLineSpacing = 14
-        layout.itemSize = CGSize(width: 1920 - Layout.screenPadding - 40, height: 96)
+        layout.minimumLineSpacing = 10
+        layout.itemSize = CGSize(width: 1920 - Layout.screenPadding - 40, height: 84)
         collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
 
         super.init(nibName: nil, bundle: nil)
@@ -111,6 +112,7 @@ final class GuideViewController: UIViewController {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         rulerScroll.contentOffset = CGPoint(x: masterOffset, y: 0)
+        gridScroll.contentOffset = CGPoint(x: masterOffset, y: 0)
         positionNowLine()
     }
 
@@ -221,8 +223,8 @@ final class GuideViewController: UIViewController {
     /// Focus landed on a row/block — rewrite the header and track the chip.
     private func showDetails(stream: XtreamStream, cleanName: String,
                              program: LiveProgram?, fallbackIcon: URL?,
-                             in cell: GuideRowCell) {
-        if highlightedRow !== cell {
+                             in cell: GuideRowCell?) {
+        if let cell, highlightedRow !== cell {
             highlightedRow?.setRowHighlighted(false)
             cell.setRowHighlighted(true)
             highlightedRow = cell
@@ -282,6 +284,17 @@ final class GuideViewController: UIViewController {
         channels = streams.map { Channel(stream: $0, cleanName: ChannelNames.clean($0.name)) }
         collectionView.reloadData()
         collectionView.setContentOffset(.zero, animated: false)
+
+        // Header never sits empty: seed it with the first channel's on-now.
+        if let first = channels.first {
+            seedDetails(stream: first.stream, cleanName: first.cleanName)
+        }
+    }
+
+    private func seedDetails(stream: XtreamStream, cleanName: String) {
+        let program = EPGStore.shared.current(forStream: stream.streamId)
+        showDetails(stream: stream, cleanName: cleanName, program: program,
+                    fallbackIcon: fallbackIcons[stream.streamId], in: nil)
     }
 
     // MARK: - Ruler
@@ -327,6 +340,39 @@ final class GuideViewController: UIViewController {
     // MARK: - List
 
     private func buildList() {
+        // Faint half-hour verticals give the timeline its grid skeleton —
+        // without them the blocks float in undifferentiated space.
+        gridScroll.isUserInteractionEnabled = false
+        gridScroll.clipsToBounds = true
+        gridScroll.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(gridScroll)
+        let gridContent = UIView()
+        gridContent.translatesAutoresizingMaskIntoConstraints = false
+        gridScroll.addSubview(gridContent)
+        let totalMinutes = CGFloat(windowEnd.timeIntervalSince(windowStart) / 60)
+        var mark = windowStart
+        while mark < windowEnd {
+            let line = UIView()
+            line.backgroundColor = UIColor(white: 1, alpha: 0.05)
+            line.frame = CGRect(x: CGFloat(mark.timeIntervalSince(windowStart) / 60) * Self.scale,
+                                y: 0, width: 1, height: 2000)
+            gridContent.addSubview(line)
+            mark = mark.addingTimeInterval(30 * 60)
+        }
+        NSLayoutConstraint.activate([
+            gridScroll.topAnchor.constraint(equalTo: view.topAnchor, constant: 292),
+            gridScroll.leadingAnchor.constraint(equalTo: view.leadingAnchor,
+                                                constant: Layout.screenPadding + Self.chipWidth + 16),
+            gridScroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            gridScroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            gridContent.topAnchor.constraint(equalTo: gridScroll.contentLayoutGuide.topAnchor),
+            gridContent.bottomAnchor.constraint(equalTo: gridScroll.contentLayoutGuide.bottomAnchor),
+            gridContent.leadingAnchor.constraint(equalTo: gridScroll.contentLayoutGuide.leadingAnchor),
+            gridContent.trailingAnchor.constraint(equalTo: gridScroll.contentLayoutGuide.trailingAnchor),
+            gridContent.widthAnchor.constraint(equalToConstant: totalMinutes * Self.scale),
+            gridContent.heightAnchor.constraint(equalTo: gridScroll.heightAnchor)
+        ])
+
         collectionView.backgroundColor = .clear
         collectionView.contentInsetAdjustmentBehavior = .never
         collectionView.contentInset = UIEdgeInsets(top: 12, left: 0, bottom: 60, right: 0)
@@ -366,6 +412,7 @@ final class GuideViewController: UIViewController {
         masterOffset = target
         UIView.animate(withDuration: 0.28, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
             self.rulerScroll.contentOffset = CGPoint(x: target, y: 0)
+            self.gridScroll.contentOffset = CGPoint(x: target, y: 0)
             for cell in self.collectionView.visibleCells {
                 (cell as? GuideRowCell)?.setTimeOffset(target)
             }
@@ -460,6 +507,7 @@ private final class GuideRowCell: UICollectionViewCell {
     var onBlockSelected: ((XtreamStream, LiveProgram) -> Void)?
 
     private let chip = UIView()
+    private let lane = UIView()
     private let logoView = UIImageView()
     private let nameLabel = UILabel()
     private let blockScroll = UIScrollView()
@@ -470,6 +518,11 @@ private final class GuideRowCell: UICollectionViewCell {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
+
+        lane.backgroundColor = UIColor(white: 1, alpha: 0.03)
+        lane.layer.cornerRadius = 10
+        lane.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(lane)
 
         chip.backgroundColor = UIColor(white: 0.07, alpha: 1)
         chip.layer.cornerRadius = 12
@@ -501,6 +554,11 @@ private final class GuideRowCell: UICollectionViewCell {
         blockWidth = bw
 
         NSLayoutConstraint.activate([
+            lane.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            lane.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            lane.topAnchor.constraint(equalTo: contentView.topAnchor),
+            lane.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+
             chip.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
             chip.topAnchor.constraint(equalTo: contentView.topAnchor),
             chip.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
@@ -534,13 +592,15 @@ private final class GuideRowCell: UICollectionViewCell {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    /// The channel column tracks your row — chip brightens while any block
-    /// in this row holds focus.
+    /// The whole row answers "where am I": the lane and chip brighten
+    /// together while any block in this row holds focus.
     func setRowHighlighted(_ highlighted: Bool) {
-        chip.backgroundColor = highlighted ? UIColor(white: 0.16, alpha: 1)
+        lane.backgroundColor = highlighted ? UIColor(white: 1, alpha: 0.09)
+                                           : UIColor(white: 1, alpha: 0.03)
+        chip.backgroundColor = highlighted ? UIColor(white: 0.18, alpha: 1)
                                            : UIColor(white: 0.07, alpha: 1)
         chip.layer.borderColor = highlighted
-            ? UIColor(white: 1, alpha: 0.35).cgColor
+            ? UIColor(white: 1, alpha: 0.45).cgColor
             : AppTheme.hairline.cgColor
         nameLabel.textColor = highlighted ? .white : UIColor(white: 0.75, alpha: 1)
     }
@@ -579,7 +639,7 @@ private final class GuideRowCell: UICollectionViewCell {
         let totalMinutes = CGFloat(windowEnd.timeIntervalSince(windowStart) / 60)
         blockWidth?.constant = totalMinutes * scale
 
-        let rowHeight: CGFloat = 96
+        let rowHeight: CGFloat = 84
         if programs.isEmpty {
             // No guide data: one full-width quiet block that tunes live —
             // titled with the CHANNEL name so the wall stays scannable.
@@ -628,6 +688,9 @@ private final class GuideRowCell: UICollectionViewCell {
         super.prepareForReuse()
         logoTask?.cancel()
         blockContent.subviews.forEach { $0.removeFromSuperview() }
+        // Recycled cells must not wear a stale highlight — this is why
+        // multiple rows used to look "selected" while scrolling.
+        setRowHighlighted(false)
     }
 }
 
@@ -695,7 +758,7 @@ private final class GuideBlockButton: UIButton {
         NSLayoutConstraint.activate([
             titleLead,
             title.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12),
-            title.topAnchor.constraint(equalTo: topAnchor, constant: 18),
+            title.topAnchor.constraint(equalTo: topAnchor, constant: 14),
             timeLead,
             time.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 4)
         ])

@@ -64,6 +64,12 @@ final class LiveTVHeroView: UIView {
     private var currentProgram: LiveProgram?
     private var currentNext: LiveProgram?
     private var currentHasArchive = false
+    /// The channel whose video is currently on the billboard. Browsing must
+    /// NOT kill this — it keeps playing until a NEW channel's stream is
+    /// actually ready, then swaps seamlessly.
+    private var previewingStreamId = -1
+    private var pendingPlayer: AVPlayer?
+    private var pendingObserver: NSKeyValueObservation?
     private var previewTask: Task<Void, Never>?
     private var player: AVPlayer?
     private var statusObserver: NSKeyValueObservation?
@@ -259,8 +265,9 @@ final class LiveTVHeroView: UIView {
 
         guard changed else { return }
         loadLogo(stream: stream, fallbackIcon: fallbackIcon)
-        // The old channel's frame must not linger under the new title.
-        stopPlayerOnly()
+        // Keep the current preview playing while the user browses — the
+        // switch happens only after focus settles, and only once the new
+        // stream is ready (no black gap, no churn).
         schedulePreview(streamId: stream.streamId)
     }
 
@@ -388,9 +395,13 @@ final class LiveTVHeroView: UIView {
     /// browsing must not open and drop provider connections per click.
     private func schedulePreview(streamId: Int) {
         previewTask?.cancel()
+        // Already showing this channel: nothing to do (returning focus to
+        // the previewing channel keeps its video untouched).
+        guard streamId != previewingStreamId else { return }
         previewTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 1_100_000_000)
+            try? await Task.sleep(nanoseconds: 1_400_000_000)
             guard let self, !Task.isCancelled, self.currentStreamId == streamId,
+                  self.previewingStreamId != streamId,
                   self.window != nil, self.isOnscreen else { return }
             self.startPreview(streamId: streamId)
         }
@@ -398,39 +409,65 @@ final class LiveTVHeroView: UIView {
 
     private func startPreview(streamId: Int) {
         guard let url = XtreamAPI.shared.streamURL(for: streamId) else { return }
-        stopPlayerOnly()
         Log.info(.liveTV, "Preview start stream=\(streamId)")
 
+        // Double-buffered: the candidate loads OFF-billboard while the old
+        // preview keeps playing; the swap happens at readyToPlay.
+        pendingObserver?.invalidate()
+        pendingPlayer?.pause()
+
         let item = AVPlayerItem(url: url)
+        // Spin-up knobs: start the moment the first segment is decodable.
+        item.preferredForwardBufferDuration = 2
         let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
         ])
         item.add(output)
-        videoOutput = output
 
         let p = AVPlayer(playerItem: item)
         p.isMuted = true
-        statusObserver = item.observe(\.status, options: [.new]) { [weak self] observed, _ in
+        p.automaticallyWaitsToMinimizeStalling = false
+        pendingPlayer = p
+
+        pendingObserver = item.observe(\.status, options: [.new]) { [weak self] observed, _ in
             let status = observed.status
             let errorText = observed.error?.localizedDescription
             Task { @MainActor in
-                guard let self, self.currentStreamId == streamId, self.player === p else { return }
+                guard let self, self.pendingPlayer === p else { return }
                 switch status {
                 case .readyToPlay:
+                    guard self.currentStreamId == streamId else {
+                        // Focus moved on while this loaded — discard quietly.
+                        p.pause()
+                        self.pendingPlayer = nil
+                        self.pendingObserver?.invalidate()
+                        return
+                    }
+                    // Seamless swap: old keeps its last frame until the new
+                    // player takes the layer.
+                    self.statusObserver?.invalidate()
+                    self.player?.pause()
+                    self.previewView.playerLayer.player = p
+                    self.player = p
+                    self.videoOutput = output
+                    self.pendingPlayer = nil
+                    self.previewingStreamId = streamId
                     p.play()
-                    UIView.animate(withDuration: 0.7, delay: 0, options: [.allowUserInteraction]) {
-                        self.previewView.alpha = 1
+                    if self.previewView.alpha < 1 {
+                        UIView.animate(withDuration: 0.7, delay: 0, options: [.allowUserInteraction]) {
+                            self.previewView.alpha = 1
+                        }
                     }
                     self.scheduleStillCapture(streamId: streamId, item: observed, output: output)
                 case .failed:
                     Log.error(.liveTV, "Preview failed stream=\(streamId): \(errorText ?? "unknown")")
+                    self.pendingPlayer = nil
+                    self.pendingObserver?.invalidate()
                 default:
                     break
                 }
             }
         }
-        previewView.playerLayer.player = p
-        player = p
     }
 
     // MARK: - Still capture
@@ -489,10 +526,15 @@ final class LiveTVHeroView: UIView {
         videoOutput = nil
         statusObserver?.invalidate()
         statusObserver = nil
+        pendingObserver?.invalidate()
+        pendingObserver = nil
+        pendingPlayer?.pause()
+        pendingPlayer = nil
         player?.pause()
         previewView.playerLayer.player = nil
         player = nil
         previewView.alpha = 0
+        previewingStreamId = -1
     }
 
     // MARK: - Lifecycle

@@ -72,8 +72,15 @@ final class LiveTVViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = .clear
         setupLayout()
-        showSkeleton()
-        loadAllData()
+        // Instant open: last session's catalog renders immediately while the
+        // network refresh runs behind it — the ~10s blank wait was the
+        // provider's channel-list latency paid on every single visit.
+        if hydrateFromCatalogCache() {
+            loadAllData()
+        } else {
+            showSkeleton()
+            loadAllData()
+        }
 
         stillObserver = NotificationCenter.default.addObserver(
             forName: .channelStillCaptured, object: nil, queue: .main
@@ -291,6 +298,60 @@ final class LiveTVViewController: UIViewController {
 
     // MARK: - Data Loading
 
+    private var renderedFromCache = false
+
+    private struct CatalogCache: Codable {
+        struct Section: Codable {
+            let name: String
+            let streams: [XtreamStream]
+        }
+        let sections: [Section]
+        let savedAt: Date
+    }
+
+    private static var catalogCacheURL: URL? {
+        guard let dir = FileManager.default.urls(for: .applicationSupportDirectory,
+                                                 in: .userDomainMask).first else { return nil }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("livetv-catalog.json")
+    }
+
+    /// Renders last session's channel shelves instantly. Returns true when
+    /// the page is already on screen from cache.
+    private func hydrateFromCatalogCache() -> Bool {
+        guard let url = Self.catalogCacheURL,
+              let data = try? Data(contentsOf: url),
+              let cache = try? JSONDecoder().decode(CatalogCache.self, from: data),
+              Date().timeIntervalSince(cache.savedAt) < 7 * 24 * 3600,
+              !cache.sections.isEmpty else { return false }
+
+        categorySections = cache.sections.map { ($0.name, $0.streams) }
+        for section in categorySections {
+            for s in section.streams { allStreamsCache[s.streamId] = s }
+        }
+        renderedFromCache = true
+
+        Task { [weak self] in
+            guard let self else { return }
+            // Fallback icons compute in ms from the cached catalog.
+            self.fallbackIcons = await Self.resolveFallbackIcons(
+                sections: self.categorySections, catalog: Array(self.allStreamsCache.values))
+            self.buildRows()
+            self.loadEPGForAllChannels()
+        }
+        return true
+    }
+
+    private func saveCatalogCache() {
+        guard let url = Self.catalogCacheURL else { return }
+        let cache = CatalogCache(
+            sections: categorySections.map { .init(name: $0.name, streams: $0.streams) },
+            savedAt: Date())
+        if let data = try? JSONEncoder().encode(cache) {
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
     private func loadAllData() {
         Task {
             do {
@@ -316,6 +377,7 @@ final class LiveTVViewController: UIViewController {
                 }
 
                 // Step 3: Load each section's streams in parallel
+                var freshSections: [(name: String, streams: [XtreamStream])] = []
                 await withTaskGroup(of: (String, [XtreamStream]).self) { group in
                     for section in sectionCatIds {
                         group.addTask {
@@ -347,10 +409,11 @@ final class LiveTVViewController: UIViewController {
 
                         let deduped = dedupeVariants(filtered)
                         if !deduped.isEmpty {
-                            categorySections.append((name: sectionName, streams: deduped))
+                            freshSections.append((name: sectionName, streams: deduped))
                         }
                     }
                 }
+                categorySections = freshSections
 
                 // Resolve placeholder-logo fallbacks once, off-main, before
                 // any card exists — cells receive their answer at configure.

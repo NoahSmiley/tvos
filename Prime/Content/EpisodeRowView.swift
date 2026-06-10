@@ -61,7 +61,7 @@ final class EpisodeRowView: UIView {
         progressBar.isHidden = true
         thumbImageView.addSubview(progressBar)
 
-        progressFill.backgroundColor = AppTheme.textActive
+        progressFill.backgroundColor = AppTheme.accent
         progressFill.translatesAutoresizingMaskIntoConstraints = false
         progressBar.addSubview(progressFill)
 
@@ -219,12 +219,15 @@ final class EpisodeRowView: UIView {
         watchedBadge.isHidden = !isWatched
 
         // Dim watched episodes so the row reads as "behind you" at a glance.
-        let dim: CGFloat = isWatched ? 0.45 : 1.0
+        // Watched rows stay READABLE — the checkmark carries the state, a
+        // gentle settle carries the mood. (0.45 across the board read as
+        // blacked-out rows.)
+        let dim: CGFloat = isWatched ? 0.85 : 1.0
         thumbImageView.alpha = dim
-        epTitleLabel.alpha = dim
-        overviewLabel.alpha = dim
-        durationLabel.alpha = dim
-        badgeContainer.alpha = dim
+        epTitleLabel.alpha = isWatched ? 0.66 : 1.0
+        overviewLabel.alpha = isWatched ? 0.55 : 1.0
+        durationLabel.alpha = isWatched ? 0.55 : 1.0
+        badgeContainer.alpha = isWatched ? 0.66 : 1.0
 
         // Progress bar only shows for partially-watched (and never on watched).
         // Width derives from the fixed thumb size — no forced layout needed.

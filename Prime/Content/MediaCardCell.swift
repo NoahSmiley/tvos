@@ -70,7 +70,7 @@ final class MediaCardCell: UICollectionViewCell {
         progressBar.isHidden = true
         posterContainer.addSubview(progressBar)
 
-        progressFill.backgroundColor = AppTheme.textActive
+        progressFill.backgroundColor = AppTheme.accent
         progressFill.layer.cornerRadius = 2
         progressFill.translatesAutoresizingMaskIntoConstraints = false
         progressBar.addSubview(progressFill)

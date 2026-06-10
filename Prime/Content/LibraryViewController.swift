@@ -9,6 +9,15 @@ final class LibraryViewController: UIViewController {
     private var totalItems = 0
     private var skeletonGrid: SkeletonGridView?
     private let headerLabel = UILabel()
+    private let subtitleLabel = UILabel()
+    /// Focus-driven backdrop wash — the focused title's art fills the top of
+    /// the page behind scrims, Apple TV-app style. A bare grid on a black
+    /// void read as unfinished.
+    private let backdropView = UIImageView()
+    private let backdropScrim = CAGradientLayer()
+    private let backdropSide = CAGradientLayer()
+    private var backdropTask: Task<Void, Never>?
+    private var backdropItemId: String?
     private var errorCard: EmptyStateView?
     private var loadTask: Task<Void, Never>?
 
@@ -34,10 +43,78 @@ final class LibraryViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
+        setupBackdrop()
         setupHeader()
         setupCollectionView()
         showSkeleton()
         loadItems()
+    }
+
+    private func setupBackdrop() {
+        backdropView.contentMode = .scaleAspectFill
+        backdropView.clipsToBounds = true
+        backdropView.alpha = 0
+        backdropView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(backdropView)
+
+        backdropScrim.colors = [
+            UIColor.black.withAlphaComponent(0.45).cgColor,
+            UIColor.black.withAlphaComponent(0.72).cgColor,
+            AppTheme.background.cgColor
+        ]
+        backdropScrim.locations = [0.0, 0.55, 1.0]
+        backdropView.layer.addSublayer(backdropScrim)
+
+        backdropSide.colors = [
+            UIColor(white: 0.01, alpha: 0.85).cgColor,
+            UIColor.clear.cgColor
+        ]
+        backdropSide.locations = [0.0, 0.6]
+        backdropSide.startPoint = CGPoint(x: 0, y: 0.5)
+        backdropSide.endPoint = CGPoint(x: 1, y: 0.5)
+        backdropView.layer.addSublayer(backdropSide)
+
+        NSLayoutConstraint.activate([
+            backdropView.topAnchor.constraint(equalTo: view.topAnchor),
+            backdropView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            backdropView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            backdropView.heightAnchor.constraint(equalTo: view.heightAnchor, multiplier: 0.62)
+        ])
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        backdropScrim.frame = backdropView.bounds
+        backdropSide.frame = backdropView.bounds
+        CATransaction.commit()
+    }
+
+    /// Crossfades to the focused item's backdrop; series fall back to their
+    /// primary art when no backdrop exists.
+    private func showBackdrop(for item: JellyfinItem) {
+        guard item.id != backdropItemId else { return }
+        backdropItemId = item.id
+        subtitleLabel.text = [item.seriesName ?? item.name,
+                              item.productionYear.map(String.init)]
+            .compactMap { $0 }.joined(separator: "  ·  ")
+
+        backdropTask?.cancel()
+        let url = JellyfinAPI.shared.imageURL(itemId: item.id, imageType: "Backdrop", maxWidth: 2560)
+        backdropTask = Task { [weak self] in
+            let image = await ImageLoader.shared.loadImage(from: url)
+            guard let self, !Task.isCancelled, self.backdropItemId == item.id else { return }
+            guard let image else {
+                UIView.animate(withDuration: 0.4) { self.backdropView.alpha = 0 }
+                return
+            }
+            UIView.transition(with: self.backdropView, duration: 0.5,
+                              options: [.transitionCrossDissolve, .allowUserInteraction]) {
+                self.backdropView.image = image
+                self.backdropView.alpha = 1
+            }
+        }
     }
 
     deinit { loadTask?.cancel() }
@@ -71,9 +148,16 @@ final class LibraryViewController: UIViewController {
         headerLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(headerLabel)
 
+        subtitleLabel.font = AppTheme.font(22, weight: .medium)
+        subtitleLabel.textColor = UIColor(white: 0.6, alpha: 1)
+        subtitleLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(subtitleLabel)
+
         NSLayoutConstraint.activate([
             headerLabel.topAnchor.constraint(equalTo: view.topAnchor, constant: 68),
-            headerLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Layout.screenPadding)
+            headerLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Layout.screenPadding),
+            subtitleLabel.firstBaselineAnchor.constraint(equalTo: headerLabel.firstBaselineAnchor),
+            subtitleLabel.leadingAnchor.constraint(equalTo: headerLabel.trailingAnchor, constant: 24)
         ])
     }
 
@@ -127,6 +211,7 @@ final class LibraryViewController: UIViewController {
                 self.removeSkeleton()
                 if start == 0 {
                     self.collectionView.reloadData()
+                    if let first = self.items.first { self.showBackdrop(for: first) }
                 } else {
                     // Appending pages must not reloadData: that reconfigures
                     // every visible cell (blank-flash + restarted loads) and
@@ -193,7 +278,21 @@ extension LibraryViewController: UICollectionViewDataSource, UICollectionViewDel
     /// showed through the gutters between cards. Fade it out as scrolling
     /// starts; the title belongs to the resting state.
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        headerLabel.alpha = max(0, 1 - scrollView.contentOffset.y / 80)
+        let fade = max(0, 1 - scrollView.contentOffset.y / 80)
+        headerLabel.alpha = fade
+        subtitleLabel.alpha = fade
+        // The wash belongs to the resting state; deep in the grid it would
+        // sit under unrelated rows.
+        backdropView.alpha = backdropView.image == nil ? 0
+            : max(0, 1 - scrollView.contentOffset.y / 320)
+    }
+
+    func collectionView(_ collectionView: UICollectionView,
+                        didUpdateFocusIn context: UICollectionViewFocusUpdateContext,
+                        with coordinator: UIFocusAnimationCoordinator) {
+        guard let indexPath = context.nextFocusedIndexPath,
+              indexPath.item < items.count else { return }
+        showBackdrop(for: items[indexPath.item])
     }
 
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {

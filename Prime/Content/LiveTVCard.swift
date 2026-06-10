@@ -18,6 +18,7 @@ final class LiveTVCard: UIButton {
     private var progressWidthConstraint: NSLayoutConstraint?
 
     private let gradientLayer = CAGradientLayer()
+    private let textScrim = CAGradientLayer()
 
     /// `fallbackIconURL` replaces the old per-card scan over the entire
     /// stream catalog: callers resolve generic-icon fallbacks once, off the
@@ -39,6 +40,11 @@ final class LiveTVCard: UIButton {
         gradientLayer.locations = [0.0, 1.0]
         gradientLayer.cornerRadius = 16
         layer.insertSublayer(gradientLayer, at: 0)
+
+        textScrim.colors = [UIColor.clear.cgColor, UIColor.black.withAlphaComponent(0.62).cgColor]
+        textScrim.locations = [0.38, 1.0]
+        textScrim.cornerRadius = 16
+        layer.addSublayer(textScrim)
 
         // Large logo as the visual content
         logoImageView.contentMode = .scaleAspectFit
@@ -186,7 +192,11 @@ final class LiveTVCard: UIButton {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         gradientLayer.frame = bounds
+        textScrim.frame = bounds
+        CATransaction.commit()
     }
 
     @objc private func tapped() { onSelect?() }

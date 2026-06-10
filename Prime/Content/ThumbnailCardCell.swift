@@ -56,7 +56,7 @@ final class ThumbnailCardCell: UICollectionViewCell {
         progressBar.isHidden = true
         thumbContainer.addSubview(progressBar)
 
-        progressFill.backgroundColor = AppTheme.textActive
+        progressFill.backgroundColor = AppTheme.accent
         progressFill.translatesAutoresizingMaskIntoConstraints = false
         progressBar.addSubview(progressFill)
 
