@@ -94,6 +94,16 @@ final class LiveTVRowView: UIView {
     var firstCard: UIView? {
         collectionView.cellForItem(at: IndexPath(item: 0, section: 0))
     }
+
+    /// A new live still landed for `streamId` — fade it onto the visible
+    /// cell (recycled cells pick it up from the cache at configure time).
+    func refreshStill(for streamId: Int) {
+        guard streamIds.contains(streamId) else { return }
+        for cell in collectionView.visibleCells {
+            guard let cell = cell as? LiveTVChannelCell, cell.streamId == streamId else { continue }
+            cell.applyStill(ChannelStills.still(for: streamId), animated: true)
+        }
+    }
 }
 
 extension LiveTVRowView: UICollectionViewDataSource, UICollectionViewDelegate {

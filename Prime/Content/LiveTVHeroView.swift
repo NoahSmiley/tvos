@@ -1,6 +1,21 @@
 import UIKit
 import AVFoundation
 
+/// Frames captured from the billboard's live preview, by streamId. The guide
+/// data carries no artwork, so the app generates its own: every channel you
+/// preview contributes a real program still that the channel cards then wear
+/// as backdrops.
+enum ChannelStills {
+    static let cache = NSCache<NSNumber, UIImage>()
+    static func still(for streamId: Int) -> UIImage? {
+        cache.object(forKey: NSNumber(value: streamId))
+    }
+}
+
+extension Notification.Name {
+    static let channelStillCaptured = Notification.Name("me.athion.prime.channelStillCaptured")
+}
+
 /// Cinematic "On Now" billboard for Live TV. Reflects the focused channel:
 /// the editorial column (logo, program title, time range, synopsis) updates
 /// instantly, and after focus settles a MUTED live preview of the actual
@@ -32,6 +47,12 @@ final class LiveTVHeroView: UIView {
     private let progressTrack = UIView()
     private let progressFill = UIView()
     private var progressWidth: NSLayoutConstraint?
+    private let watchButton = FocusableButton()
+
+    /// Plays the billboard's channel. Also what makes the hero focusable —
+    /// without a focusable element here, upward navigation dead-ended at the
+    /// first shelf and the page could never scroll back to the top.
+    var onWatch: ((Int) -> Void)?
 
     private(set) var currentStreamId: Int = -1
     private var currentProgram: XtreamEPGEntry?
@@ -40,6 +61,11 @@ final class LiveTVHeroView: UIView {
     private var statusObserver: NSKeyValueObservation?
     private var logoTask: Task<Void, Never>?
     private var tickTimer: Timer?
+    private var videoOutput: AVPlayerItemVideoOutput?
+    private var captureTask: Task<Void, Never>?
+    /// False while the billboard is scrolled out of view — no preview (and
+    /// no held provider connection) for a billboard nobody can see.
+    private var isOnscreen = true
 
     init() {
         super.init(frame: .zero)
@@ -122,10 +148,15 @@ final class LiveTVHeroView: UIView {
         let pw = progressFill.widthAnchor.constraint(equalToConstant: 0)
         progressWidth = pw
 
+        watchButton.style(title: "Watch", icon: "play.fill", isPrimary: true)
+        watchButton.addTarget(self, action: #selector(watchTapped), for: .primaryActionTriggered)
+        watchButton.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(watchButton)
+
         let lead = Layout.screenPadding
 
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: 400),
+            heightAnchor.constraint(equalToConstant: 460),
 
             previewView.topAnchor.constraint(equalTo: topAnchor),
             previewView.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -149,21 +180,32 @@ final class LiveTVHeroView: UIView {
 
             descLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: lead),
             descLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 880),
-            descLabel.bottomAnchor.constraint(equalTo: progressTrack.topAnchor, constant: -22),
+            descLabel.bottomAnchor.constraint(equalTo: progressTrack.topAnchor, constant: -20),
 
             progressTrack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: lead),
             progressTrack.widthAnchor.constraint(equalToConstant: 360),
             progressTrack.heightAnchor.constraint(equalToConstant: 3),
-            progressTrack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -44),
+            progressTrack.bottomAnchor.constraint(equalTo: watchButton.topAnchor, constant: -26),
 
             progressFill.topAnchor.constraint(equalTo: progressTrack.topAnchor),
             progressFill.leadingAnchor.constraint(equalTo: progressTrack.leadingAnchor),
             progressFill.bottomAnchor.constraint(equalTo: progressTrack.bottomAnchor),
-            pw
+            pw,
+
+            watchButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: lead),
+            watchButton.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -34)
         ])
+
+        // Reachable from any horizontal position in the shelf below.
+        addRowFocusGuide(over: watchButton, preferring: [watchButton])
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func watchTapped() {
+        guard currentStreamId != -1 else { return }
+        onWatch?(currentStreamId)
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -283,6 +325,18 @@ final class LiveTVHeroView: UIView {
 
     // MARK: - Live preview
 
+    /// Called from the page's scroll: a billboard that's scrolled away
+    /// releases its stream; scrolling back re-arms it.
+    func setOnscreen(_ onscreen: Bool) {
+        guard onscreen != isOnscreen else { return }
+        isOnscreen = onscreen
+        if !onscreen {
+            stopPreview()
+        } else if currentStreamId != -1, player == nil {
+            schedulePreview(streamId: currentStreamId)
+        }
+    }
+
     /// Focus settles for a beat before we touch the network — rapid channel
     /// browsing must not open and drop provider connections per click.
     private func schedulePreview(streamId: Int) {
@@ -290,7 +344,7 @@ final class LiveTVHeroView: UIView {
         previewTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 1_100_000_000)
             guard let self, !Task.isCancelled, self.currentStreamId == streamId,
-                  self.window != nil else { return }
+                  self.window != nil, self.isOnscreen else { return }
             self.startPreview(streamId: streamId)
         }
     }
@@ -298,22 +352,81 @@ final class LiveTVHeroView: UIView {
     private func startPreview(streamId: Int) {
         guard let url = XtreamAPI.shared.streamURL(for: streamId) else { return }
         stopPlayerOnly()
+        Log.info(.liveTV, "Preview start stream=\(streamId)")
 
         let item = AVPlayerItem(url: url)
+        let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+        ])
+        item.add(output)
+        videoOutput = output
+
         let p = AVPlayer(playerItem: item)
         p.isMuted = true
         statusObserver = item.observe(\.status, options: [.new]) { [weak self] observed, _ in
-            guard observed.status == .readyToPlay else { return }
+            let status = observed.status
+            let errorText = observed.error?.localizedDescription
             Task { @MainActor in
                 guard let self, self.currentStreamId == streamId, self.player === p else { return }
-                p.play()
-                UIView.animate(withDuration: 0.7, delay: 0, options: [.allowUserInteraction]) {
-                    self.previewView.alpha = 1
+                switch status {
+                case .readyToPlay:
+                    p.play()
+                    UIView.animate(withDuration: 0.7, delay: 0, options: [.allowUserInteraction]) {
+                        self.previewView.alpha = 1
+                    }
+                    self.scheduleStillCapture(streamId: streamId, item: observed, output: output)
+                case .failed:
+                    Log.error(.liveTV, "Preview failed stream=\(streamId): \(errorText ?? "unknown")")
+                default:
+                    break
                 }
             }
         }
         previewView.playerLayer.player = p
         player = p
+    }
+
+    // MARK: - Still capture
+
+    private static let stillContext = CIContext()
+
+    /// A couple of seconds into the preview, lift one frame and hand it to
+    /// the channel cards — the page's imagery grows out of actual browsing.
+    private func scheduleStillCapture(streamId: Int, item: AVPlayerItem, output: AVPlayerItemVideoOutput) {
+        captureTask?.cancel()
+        captureTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            guard let self, !Task.isCancelled, self.currentStreamId == streamId,
+                  self.player?.currentItem === item else { return }
+            let time = item.currentTime()
+            guard output.hasNewPixelBuffer(forItemTime: time),
+                  let buffer = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) else {
+                // Stream not rendering yet — one retry covers slow starts.
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                guard !Task.isCancelled, self.currentStreamId == streamId,
+                      let retry = output.copyPixelBuffer(forItemTime: item.currentTime(),
+                                                         itemTimeForDisplay: nil) else { return }
+                Self.storeStill(retry, streamId: streamId)
+                return
+            }
+            Self.storeStill(buffer, streamId: streamId)
+        }
+    }
+
+    private static func storeStill(_ buffer: CVPixelBuffer, streamId: Int) {
+        Task.detached(priority: .utility) {
+            let ci = CIImage(cvPixelBuffer: buffer)
+            // ~640px wide is plenty for a 320pt card backdrop.
+            let scale = 640.0 / max(ci.extent.width, 1)
+            let scaled = ci.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            guard let cg = stillContext.createCGImage(scaled, from: scaled.extent) else { return }
+            let image = UIImage(cgImage: cg)
+            await MainActor.run {
+                ChannelStills.cache.setObject(image, forKey: NSNumber(value: streamId))
+                NotificationCenter.default.post(name: .channelStillCaptured, object: nil,
+                                                userInfo: ["streamId": streamId])
+            }
+        }
     }
 
     /// Page hidden, or real playback about to start: release the stream
@@ -324,6 +437,9 @@ final class LiveTVHeroView: UIView {
     }
 
     private func stopPlayerOnly() {
+        captureTask?.cancel()
+        captureTask = nil
+        videoOutput = nil
         statusObserver?.invalidate()
         statusObserver = nil
         player?.pause()

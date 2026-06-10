@@ -306,14 +306,12 @@ final class PlayerViewController: AVPlayerViewController {
         // contextualAction — AVPlayerViewController never hands focus to
         // views laid over it, so a custom button is unreachable decoration.
         if let introStart = introStartSeconds, let introEnd = introEndSeconds {
-            if pos >= introStart && pos < introEnd && !skipIntroShown {
+            if pos >= introStart && pos < introEnd && !skipIntroShown,
+               Date() >= skipIntroSuppressedUntil {
                 skipIntroShown = true
                 contextualActions = [UIAction(title: "Skip Intro",
                                               image: UIImage(systemName: "forward.fill")) { [weak self] _ in
-                    guard let self, let end = self.introEndSeconds else { return }
-                    self.player?.seek(to: CMTime(seconds: end, preferredTimescale: 1000))
-                    self.skipIntroShown = false
-                    self.contextualActions = []
+                    self?.performSkipIntro()
                 }]
             } else if (pos < introStart || pos >= introEnd) && skipIntroShown {
                 skipIntroShown = false
@@ -340,6 +338,34 @@ final class PlayerViewController: AVPlayerViewController {
             } else if !inCredits && nextEpisodeShown {
                 hideUpNextCard()
                 nextEpisodeShown = false
+            }
+        }
+    }
+
+    /// Cooldown after a skip press so the pill doesn't flash back while the
+    /// seek is still landing.
+    private var skipIntroSuppressedUntil = Date.distantPast
+
+    private func performSkipIntro() {
+        guard let end = introEndSeconds, let player else { return }
+        Log.info(.player, "Skip Intro: \(Int(player.currentTime().seconds))s → \(Int(end))s")
+        skipIntroShown = false
+        skipIntroSuppressedUntil = Date().addingTimeInterval(5)
+        contextualActions = []
+
+        // Pause → zero-tolerance-forward seek → play. A bare seek(to:) uses
+        // infinite tolerance BOTH ways, and on a transcoded HLS stream the
+        // player may land on a keyframe BEFORE the target — i.e. still
+        // inside the intro, which read as the button doing nothing.
+        let target = CMTime(seconds: end + 0.5, preferredTimescale: 600)
+        let wasPlaying = player.rate > 0
+        player.currentItem?.cancelPendingSeeks()
+        player.pause()
+        player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .positiveInfinity) { [weak self] finished in
+            Task { @MainActor in
+                guard let self, let player = self.player else { return }
+                Log.info(.player, "Skip Intro seek finished=\(finished) now=\(Int(player.currentTime().seconds))s")
+                if wasPlaying { player.play() }
             }
         }
     }

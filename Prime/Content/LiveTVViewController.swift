@@ -54,7 +54,14 @@ final class LiveTVViewController: UIViewController {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    deinit { epgLoadTask?.cancel() }
+    deinit {
+        epgLoadTask?.cancel()
+        if let stillObserver {
+            NotificationCenter.default.removeObserver(stillObserver)
+        }
+    }
+
+    private var stillObserver: NSObjectProtocol?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -62,6 +69,14 @@ final class LiveTVViewController: UIViewController {
         setupLayout()
         showSkeleton()
         loadAllData()
+
+        stillObserver = NotificationCenter.default.addObserver(
+            forName: .channelStillCaptured, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let self, let id = note.userInfo?["streamId"] as? Int else { return }
+            self.recentsRow?.refreshStill(for: id)
+            self.sectionRows.forEach { $0.refreshStill(for: id) }
+        }
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -74,7 +89,12 @@ final class LiveTVViewController: UIViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        hero.stopPreview()
+        hero.setOnscreen(false)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        updateHeroVisibility()
     }
 
     /// Entering this page lands on the first shelf — a geometric focus search
@@ -155,9 +175,15 @@ final class LiveTVViewController: UIViewController {
         contentStack.addArrangedSubview(headerRow)
 
         hero.isHidden = true
+        hero.onWatch = { [weak self] streamId in
+            guard let self, let stream = self.allStreamsCache[streamId]
+                ?? RecentChannels.load().first(where: { $0.streamId == streamId }) else { return }
+            self.playStream(stream)
+        }
         contentStack.addArrangedSubview(hero)
         contentStack.setCustomSpacing(40, after: headerRow)
         contentStack.setCustomSpacing(48, after: hero)
+        scrollView.delegate = self
     }
 
     // MARK: - Skeleton
@@ -414,6 +440,13 @@ final class LiveTVViewController: UIViewController {
                     fallbackIcon: fallbackIcons[stream.streamId])
     }
 
+    /// The billboard only streams while it's actually visible.
+    private func updateHeroVisibility() {
+        guard !hero.isHidden else { return }
+        let heroBottom = hero.convert(hero.bounds, to: scrollView).maxY
+        hero.setOnscreen(heroBottom - scrollView.contentOffset.y > 90)
+    }
+
     /// Feeds each section row its (possibly search-filtered) channels.
     private func applySearchFilter() {
         let q = searchQuery.lowercased()
@@ -491,6 +524,7 @@ final class LiveTVViewController: UIViewController {
 
     private func playStream(_ stream: XtreamStream) {
         hero.stopPreview()
+        hero.setOnscreen(false)
         RecentChannels.record(stream)
         needsRecentsRefresh = true
         // Gather all visible streams for channel surfing
@@ -504,5 +538,11 @@ final class LiveTVViewController: UIViewController {
             self?.needsRecentsRefresh = true
         }
         present(playerVC, animated: true)
+    }
+}
+
+extension LiveTVViewController: UIScrollViewDelegate {
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        updateHeroVisibility()
     }
 }

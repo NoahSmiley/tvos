@@ -10,6 +10,8 @@ final class LiveTVChannelCell: UICollectionViewCell {
 
     private(set) var streamId: Int = -1
 
+    private let backdropImageView = UIImageView()
+    private let backdropDim = UIView()
     private let logoImageView = UIImageView()
     private let channelNameLabel = UILabel()
     private let programTitleLabel = UILabel()
@@ -44,6 +46,19 @@ final class LiveTVChannelCell: UICollectionViewCell {
         gradientLayer.locations = [0.0, 1.0]
         gradientLayer.cornerRadius = 16
         contentView.layer.insertSublayer(gradientLayer, at: 0)
+
+        // Live still captured while this channel was previewed — real
+        // program imagery under the brand layer.
+        backdropImageView.contentMode = .scaleAspectFill
+        backdropImageView.clipsToBounds = true
+        backdropImageView.alpha = 0
+        backdropImageView.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(backdropImageView)
+
+        backdropDim.backgroundColor = UIColor.black.withAlphaComponent(0.42)
+        backdropDim.alpha = 0
+        backdropDim.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(backdropDim)
 
         logoImageView.contentMode = .scaleAspectFit
         logoImageView.clipsToBounds = true
@@ -83,6 +98,15 @@ final class LiveTVChannelCell: UICollectionViewCell {
         progressWidthConstraint = pw
 
         NSLayoutConstraint.activate([
+            backdropImageView.topAnchor.constraint(equalTo: contentView.topAnchor),
+            backdropImageView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            backdropImageView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            backdropImageView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+            backdropDim.topAnchor.constraint(equalTo: contentView.topAnchor),
+            backdropDim.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            backdropDim.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            backdropDim.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+
             progressTrack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
             progressTrack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
             progressTrack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
@@ -140,6 +164,7 @@ final class LiveTVChannelCell: UICollectionViewCell {
         logoImageView.image = UIImage(systemName: "tv")
         logoImageView.tintColor = UIColor(white: 0.25, alpha: 1)
         gradientLayer.colors = [UIColor(white: 0.13, alpha: 1).cgColor, UIColor(white: 0.05, alpha: 1).cgColor]
+        applyStill(ChannelStills.still(for: stream.streamId), animated: false)
 
         let iconStr = stream.streamIcon ?? ""
         let isGenericIcon = iconStr.lowercased().contains("/4k.png")
@@ -181,6 +206,21 @@ final class LiveTVChannelCell: UICollectionViewCell {
         }
     }
 
+    /// A live still captured from the billboard preview of this channel.
+    func applyStill(_ image: UIImage?, animated: Bool) {
+        backdropImageView.image = image
+        let target: CGFloat = image == nil ? 0 : 1
+        if animated {
+            UIView.animate(withDuration: 0.5, delay: 0, options: [.allowUserInteraction]) {
+                self.backdropImageView.alpha = target
+                self.backdropDim.alpha = target
+            }
+        } else {
+            backdropImageView.alpha = target
+            backdropDim.alpha = target
+        }
+    }
+
     /// EPG arriving after the cell is onscreen.
     func applyProgram(_ program: XtreamEPGEntry) {
         programTitleLabel.text = program.decodedTitle
@@ -217,6 +257,9 @@ final class LiveTVChannelCell: UICollectionViewCell {
         progressFraction = 0
         progressTrack.isHidden = true
         channelNameLabel.isHidden = true
+        backdropImageView.image = nil
+        backdropImageView.alpha = 0
+        backdropDim.alpha = 0
         removeFocusParallax()
     }
 
