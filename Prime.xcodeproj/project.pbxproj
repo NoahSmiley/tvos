@@ -39,6 +39,8 @@
 		A100001E /* CollectionViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100001F /* CollectionViewController.swift */; };
 		A1000032 /* AppTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000030 /* AppTheme.swift */; };
 		A1000033 /* Fonts in Resources */ = {isa = PBXBuildFile; fileRef = B1000031 /* Fonts */; };
+		A1000077 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B1000077 /* Assets.xcassets */; };
+		A1000078 /* Sounds in Resources */ = {isa = PBXBuildFile; fileRef = B1000078 /* Sounds */; };
 		A1000060 /* PrimeKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000060 /* PrimeKeys.swift */; };
 		A1000061 /* PrimeConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000061 /* PrimeConfig.swift */; };
 		A1000062 /* PrimeMigration.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000062 /* PrimeMigration.swift */; };
@@ -126,6 +128,8 @@
 		B100001F /* CollectionViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionViewController.swift; sourceTree = "<group>"; };
 		B1000030 /* AppTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTheme.swift; sourceTree = "<group>"; };
 		B1000031 /* Fonts */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Fonts; sourceTree = "<group>"; };
+		B1000077 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B1000078 /* Sounds */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Sounds; sourceTree = "<group>"; };
 		B1000060 /* PrimeKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrimeKeys.swift; sourceTree = "<group>"; };
 		B1000061 /* PrimeConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrimeConfig.swift; sourceTree = "<group>"; };
 		B1000062 /* PrimeMigration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrimeMigration.swift; sourceTree = "<group>"; };
@@ -345,6 +349,8 @@
 				B1000016 /* Info.plist */,
 				B100001E /* PosterCache */,
 				B1000031 /* Fonts */,
+				B1000077 /* Assets.xcassets */,
+				B1000078 /* Sounds */,
 				B1000063 /* Secrets.plist */,
 			);
 			path = Resources;
@@ -435,6 +441,8 @@
 			files = (
 				A100001D /* PosterCache in Resources */,
 				A1000033 /* Fonts in Resources */,
+				A1000077 /* Assets.xcassets in Resources */,
+				A1000078 /* Sounds in Resources */,
 				A1000063 /* Secrets.plist in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

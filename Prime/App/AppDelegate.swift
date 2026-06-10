@@ -1,5 +1,10 @@
 import UIKit
 
+extension UIFocusSoundIdentifier {
+    /// The app's navigation tick — replaces the system click app-wide.
+    static let navTick = UIFocusSoundIdentifier(rawValue: "me.athion.prime.navTick")
+}
+
 @main
 class AppDelegate: UIResponder, UIApplicationDelegate {
 
@@ -11,6 +16,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     ) -> Bool {
         PrimeMigration.runIfNeeded()
         Task { await JellyfinAPI.shared.probeLanReachability() }
+
+        if let tick = Bundle.main.url(forResource: "focus-nav", withExtension: "wav",
+                                      subdirectory: "Sounds") {
+            UIFocusSystem.register(tick, forSoundIdentifier: .navTick)
+        }
 
         let window = UIWindow(frame: UIScreen.main.bounds)
         let rootVC = RootViewController()

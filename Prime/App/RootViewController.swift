@@ -350,7 +350,31 @@ final class RootViewController: UIViewController {
         if newVC.parent !== self {
             addChild(newVC)
         }
-        if newVC.view.superview !== contentContainerView {
+        let isReturning = (newVC.view.superview === contentContainerView)
+
+        // The outgoing page recedes in depth as the new one arrives — two
+        // planes exchanging, never a hard cut to black.
+        if oldVC !== newVC, let departing = oldVC?.view {
+            UIView.animate(withDuration: 0.4, delay: 0,
+                           options: [.curveEaseIn, .allowUserInteraction]) {
+                departing.alpha = 0
+                departing.transform = CGAffineTransform(scaleX: 0.94, y: 0.94)
+            }
+        }
+
+        if isReturning {
+            // Returning to a kept-alive page (back-nav or tab revisit). Its
+            // view never left the hierarchy — scroll offset, layout, and cell
+            // state are exactly as the user left them. Just settle it back.
+            newVC.view.isHidden = false
+            newVC.view.alpha = 0
+            newVC.view.transform = CGAffineTransform(scaleX: 0.96, y: 0.96)
+            contentContainerView.bringSubviewToFront(newVC.view)
+            Motion.settle {
+                newVC.view.alpha = 1
+                newVC.view.transform = .identity
+            }
+        } else {
             newVC.view.alpha = 0
             contentContainerView.addSubview(newVC.view)
             newVC.view.translatesAutoresizingMaskIntoConstraints = false
@@ -360,17 +384,9 @@ final class RootViewController: UIViewController {
                 newVC.view.trailingAnchor.constraint(equalTo: contentContainerView.trailingAnchor),
                 newVC.view.bottomAnchor.constraint(equalTo: contentContainerView.bottomAnchor)
             ])
-
-            // The outgoing page recedes in depth as the new one arrives —
-            // two planes exchanging, never a hard cut to black.
-            let departing: UIView? = (oldVC !== newVC) ? oldVC?.view : nil
-            if let departing {
-                UIView.animate(withDuration: 0.4, delay: 0,
-                               options: [.curveEaseIn, .allowUserInteraction]) {
-                    departing.alpha = 0
-                    departing.transform = CGAffineTransform(scaleX: 0.94, y: 0.94)
-                }
-            }
+            // Pay the page's first layout pass NOW, before the animation
+            // clock starts — otherwise it eats the entrance's first frames.
+            contentContainerView.layoutIfNeeded()
 
             if let sourceView, sourceView.window != nil,
                let snapshot = sourceView.snapshotView(afterScreenUpdates: false) {
@@ -410,8 +426,12 @@ final class RootViewController: UIViewController {
         currentContentVC = newVC
 
         if let oldVC, oldVC !== newVC {
-            // Detach after the recede completes so the exchange overlaps;
-            // reset the departing view so it returns clean via goBack.
+            // Settle the departing page after its recede completes. Pages the
+            // user can come back to (nav stack, cached tabs) are HIDDEN in
+            // place, never detached: detaching collapses their scroll views'
+            // contentSize on re-attach, clamping the offset to the top — which
+            // is why returning used to visibly re-scroll from the top of the
+            // page down to the user's row.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
                 guard let self else { return }
                 // Rapid re-navigation can make the departing VC current again
@@ -421,15 +441,28 @@ final class RootViewController: UIViewController {
                     oldVC.view.transform = .identity
                     return
                 }
-                oldVC.view.removeFromSuperview()
+                let keepAlive = self.navigationStack.contains { $0.vc === oldVC }
+                    || self.cachedVCs.values.contains { $0 === oldVC }
                 oldVC.view.alpha = 1
                 oldVC.view.transform = .identity
-                if !self.navigationStack.contains(where: { $0.vc === oldVC }) {
+                if keepAlive {
+                    oldVC.view.isHidden = true
+                } else {
+                    oldVC.view.removeFromSuperview()
                     oldVC.willMove(toParent: nil)
                     oldVC.removeFromParent()
                 }
             }
         }
+    }
+
+    // MARK: - Focus Sound
+
+    /// Every focus move in the app plays our navigation tick instead of the
+    /// system click (RootVC is an ancestor environment of all content, so
+    /// this is consulted whenever no descendant overrides it).
+    override func soundIdentifierForFocusUpdate(in context: UIFocusUpdateContext) -> UIFocusSoundIdentifier? {
+        .navTick
     }
 
     // MARK: - Back Button
