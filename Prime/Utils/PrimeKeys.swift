@@ -1,4 +1,4 @@
-import Foundation
+import UIKit
 
 /// Namespaced UserDefaults keys. All persisted state must route through here so
 /// the namespace is consistent and grep-discoverable.
@@ -27,6 +27,9 @@ enum PrimeKeys {
     // The crown — one favorite movie, one favorite show
     static let favoriteMovieId   = "prime.favoriteMovieId"
     static let favoriteShowId    = "prime.favoriteShowId"
+
+    // Navigation sound
+    static let navSound          = "prime.navSound"
 }
 
 // MARK: - The Crown
@@ -80,4 +83,60 @@ enum FavoritePicks {
 
 extension Notification.Name {
     static let favoritePickChanged = Notification.Name("me.athion.prime.favoritePickChanged")
+}
+
+
+// MARK: - Navigation Sound
+
+/// The click played on every focus move. Custom sounds are bundled WAVs
+/// registered with UIFocusSystem at launch; "system" keeps the tvOS default
+/// and "off" plays a registered silence.
+enum NavSound: String, CaseIterable {
+    case click, thock, pop, tick, tap, system, off
+
+    var title: String {
+        switch self {
+        case .click:  return "Click"
+        case .thock:  return "Thock"
+        case .pop:    return "Pop"
+        case .tick:   return "Tick"
+        case .tap:    return "Tap"
+        case .system: return "System Default"
+        case .off:    return "Off"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .click:  return "Crisp tap with a low body"
+        case .thock:  return "Deep, mechanical-keyboard feel"
+        case .pop:    return "Soft, rounded bubble"
+        case .tick:   return "Light and glassy"
+        case .tap:    return "Tiny and bright"
+        case .system: return "The standard tvOS click"
+        case .off:    return "Silent navigation"
+        }
+    }
+
+    /// Bundled file name (in Sounds/), nil for the system default.
+    var fileName: String? {
+        switch self {
+        case .system: return nil
+        case .off:    return "focus-off"
+        default:      return "focus-\(rawValue)"
+        }
+    }
+
+    var soundIdentifier: UIFocusSoundIdentifier? {
+        guard fileName != nil else { return nil }
+        return UIFocusSoundIdentifier(rawValue: "me.athion.prime.sound.\(rawValue)")
+    }
+
+    static var current: NavSound {
+        NavSound(rawValue: UserDefaults.standard.string(forKey: PrimeKeys.navSound) ?? "") ?? .click
+    }
+
+    func save() {
+        UserDefaults.standard.set(rawValue, forKey: PrimeKeys.navSound)
+    }
 }

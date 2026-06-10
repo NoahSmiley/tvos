@@ -1,4 +1,5 @@
 import UIKit
+import AVFoundation
 
 final class SettingsViewController: UIViewController {
 
@@ -130,6 +131,32 @@ final class SettingsViewController: UIViewController {
         themeDesc.numberOfLines = 0
         stackView.addArrangedSubview(themeDesc)
 
+        // Navigation sound
+        let sound = NavSound.current
+        var soundConfig = UIButton.Configuration.plain()
+        soundConfig.title = "  Navigation Sound: \(sound.title)"
+        soundConfig.baseForegroundColor = .white
+        soundConfig.background.backgroundColor = UIColor.white.withAlphaComponent(0.08)
+        soundConfig.background.cornerRadius = 14
+        soundConfig.contentInsets = NSDirectionalEdgeInsets(top: 16, leading: 20, bottom: 16, trailing: 20)
+        soundConfig.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attr in
+            var attr = attr
+            attr.font = AppTheme.font(26, weight: .semibold)
+            return attr
+        }
+        let soundBtn = UIButton(configuration: soundConfig)
+        soundBtn.contentHorizontalAlignment = .left
+        soundBtn.addTarget(self, action: #selector(soundTapped), for: .primaryActionTriggered)
+        stackView.addArrangedSubview(soundBtn)
+        soundButton = soundBtn
+
+        let soundDesc = UILabel()
+        soundDesc.text = "The click played as you move around the app. Each option previews when selected."
+        soundDesc.font = AppTheme.font(20)
+        soundDesc.textColor = UIColor(white: 0.5, alpha: 1)
+        soundDesc.numberOfLines = 0
+        stackView.addArrangedSubview(soundDesc)
+
         // Spacer
         let spacer3 = UIView()
         spacer3.heightAnchor.constraint(equalToConstant: 40).isActive = true
@@ -178,6 +205,38 @@ final class SettingsViewController: UIViewController {
         row.addArrangedSubview(valueLabel)
         row.heightAnchor.constraint(equalToConstant: 44).isActive = true
         stackView.addArrangedSubview(row)
+    }
+
+    private weak var soundButton: UIButton?
+    private var previewPlayer: AVAudioPlayer?
+
+    @objc private func soundTapped() {
+        let alert = UIAlertController(
+            title: "Navigation Sound",
+            message: "Played on every focus move.",
+            preferredStyle: .actionSheet
+        )
+        for sound in NavSound.allCases {
+            let isCurrent = sound == NavSound.current
+            let title = isCurrent ? "✓ \(sound.title) — \(sound.subtitle)" : "\(sound.title) — \(sound.subtitle)"
+            alert.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
+                sound.save()
+                self?.soundButton?.configuration?.title = "  Navigation Sound: \(sound.title)"
+                self?.preview(sound)
+            })
+        }
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        present(alert, animated: true)
+    }
+
+    /// Audition the pick immediately — choosing a sound you can't hear is
+    /// guesswork.
+    private func preview(_ sound: NavSound) {
+        guard let file = sound.fileName, sound != .off,
+              let url = Bundle.main.url(forResource: file, withExtension: "wav",
+                                        subdirectory: "Sounds") else { return }
+        previewPlayer = try? AVAudioPlayer(contentsOf: url)
+        previewPlayer?.play()
     }
 
     @objc private func qualityTapped() {

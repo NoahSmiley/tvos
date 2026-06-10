@@ -22,6 +22,24 @@ final class MediaCardCell: UICollectionViewCell {
         super.init(frame: frame)
         setupViews()
         setupLongPress()
+        // Every live cell tracks the crown itself. Cells just outside the
+        // visible bounds stay alive without being reconfigured (the grid
+        // doesn't clip), so container-level refreshes left stale crowns when
+        // the crown moved — scroll back and two titles wore it.
+        crownObserver = NotificationCenter.default.addObserver(
+            forName: .favoritePickChanged, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self, let item = self.currentItem else { return }
+            self.crownBadge.isHidden = !FavoritePicks.isFavorite(item)
+        }
+    }
+
+    private var crownObserver: NSObjectProtocol?
+
+    deinit {
+        if let crownObserver {
+            NotificationCenter.default.removeObserver(crownObserver)
+        }
     }
 
     required init?(coder: NSCoder) { fatalError() }

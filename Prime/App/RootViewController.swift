@@ -468,11 +468,12 @@ final class RootViewController: UIViewController {
 
     // MARK: - Focus Sound
 
-    /// Every focus move in the app plays our navigation tick instead of the
-    /// system click (RootVC is an ancestor environment of all content, so
-    /// this is consulted whenever no descendant overrides it).
+    /// Every focus move plays the user's chosen navigation sound (RootVC is
+    /// an ancestor environment of all content, so this is consulted whenever
+    /// no descendant overrides it). "System" defers to the tvOS click; "Off"
+    /// resolves to a registered silence.
     override func soundIdentifierForFocusUpdate(in context: UIFocusUpdateContext) -> UIFocusSoundIdentifier? {
-        .navTick
+        NavSound.current.soundIdentifier ?? .default
     }
 
     // MARK: - Back Button

@@ -38,28 +38,9 @@ final class LibraryViewController: UIViewController {
         setupCollectionView()
         showSkeleton()
         loadItems()
-
-        // The crown moves between titles — refresh visible cards in place.
-        crownObserver = NotificationCenter.default.addObserver(
-            forName: .favoritePickChanged, object: nil, queue: .main
-        ) { [weak self] _ in
-            guard let self else { return }
-            for indexPath in self.collectionView.indexPathsForVisibleItems {
-                guard indexPath.item < self.items.count else { continue }
-                (self.collectionView.cellForItem(at: indexPath) as? MediaCardCell)?
-                    .configure(with: self.items[indexPath.item])
-            }
-        }
     }
 
-    private var crownObserver: NSObjectProtocol?
-
-    deinit {
-        loadTask?.cancel()
-        if let crownObserver {
-            NotificationCenter.default.removeObserver(crownObserver)
-        }
-    }
+    deinit { loadTask?.cancel() }
 
     private func showSkeleton() {
         let grid = SkeletonGridView(columns: 5, rows: 2)
