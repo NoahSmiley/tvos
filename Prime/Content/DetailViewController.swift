@@ -395,6 +395,9 @@ final class DetailViewController: UIViewController {
         buttonStack.addArrangedSubview(listButton)
 
         contentStack.addArrangedSubview(buttonStack)
+        // The action buttons sit at the leading edge — scrolling up from the
+        // far end of any row below must still reach them.
+        contentStack.addRowFocusGuide(over: buttonStack, preferring: [playButton])
 
         // Synopsis — measured line, never a wall of text
         if let overview = item.overview, !overview.isEmpty {
@@ -501,6 +504,7 @@ final class DetailViewController: UIViewController {
         let cv = UICollectionView(frame: .zero, collectionViewLayout: layout)
         cv.backgroundColor = .clear
         cv.clipsToBounds = false
+        cv.remembersLastFocusedIndexPath = true
         cv.register(CastCell.self, forCellWithReuseIdentifier: "CastCell")
         cv.dataSource = self
         cv.delegate = self
@@ -524,6 +528,7 @@ final class DetailViewController: UIViewController {
         wrapper.translatesAutoresizingMaskIntoConstraints = false
         contentStack.addArrangedSubview(wrapper)
         wrapper.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
+        wrapper.addRowFocusGuide(over: cv, preferring: [cv])
     }
 
     // MARK: - Data
@@ -653,6 +658,9 @@ final class DetailViewController: UIViewController {
         wrapper.translatesAutoresizingMaskIntoConstraints = false
         contentStack.addArrangedSubview(wrapper)
         wrapper.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
+        // Pills cluster at the leading edge; make the row reachable from any
+        // horizontal position above/below.
+        wrapper.addRowFocusGuide(over: scroll, preferring: [scroll])
     }
 
     @objc private func seasonPillTapped(_ sender: SeasonPillButton) {

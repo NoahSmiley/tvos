@@ -190,6 +190,10 @@ final class HeroBannerView: UIView {
             dotsStack.trailingAnchor.constraint(equalTo: cardView.trailingAnchor, constant: -Layout.trailingPadding),
             dotsStack.centerYAnchor.constraint(equalTo: buttonRow.centerYAnchor)
         ])
+
+        // Scrolling up from the far end of a row below always reaches the
+        // hero's buttons, even though they sit at the leading edge.
+        cardView.addRowFocusGuide(over: buttonRow, preferring: [watchButton])
     }
 
     override func layoutSubviews() {

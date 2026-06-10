@@ -414,6 +414,9 @@ final class LiveTVViewController: UIViewController {
             row.heightAnchor.constraint(equalTo: scroll.heightAnchor)
         ])
 
+        // Reachable by vertical moves from any horizontal position.
+        wrapper.addRowFocusGuide(over: scroll, preferring: [scroll])
+
         return wrapper
     }
 
@@ -466,6 +469,9 @@ final class LiveTVViewController: UIViewController {
             row.bottomAnchor.constraint(equalTo: scroll.bottomAnchor),
             row.heightAnchor.constraint(equalTo: scroll.heightAnchor)
         ])
+
+        // Reachable by vertical moves from any horizontal position.
+        wrapper.addRowFocusGuide(over: scroll, preferring: [scroll])
 
         return wrapper
     }

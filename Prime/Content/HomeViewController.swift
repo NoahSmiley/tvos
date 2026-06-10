@@ -499,6 +499,7 @@ extension HomeViewController {
                     row.heightAnchor.constraint(equalTo: scroll.heightAnchor)
                 ])
 
+                wrapper.addRowFocusGuide(over: scroll, preferring: [scroll])
                 wrapper.isHidden = false
             }
 

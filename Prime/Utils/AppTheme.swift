@@ -244,6 +244,32 @@ enum Layout {
     static let thumbWidth: CGFloat = 480
 }
 
+// MARK: - Row focus guide
+
+extension UIView {
+    /// Makes a row reachable by vertical focus movement from ANY horizontal
+    /// position. The engine's directional search only finds items inside a
+    /// narrow cone — standing at the right end of a long row, a short row
+    /// above is invisible to it and the press dies. A full-width guide
+    /// banded over the row catches the move and redirects into the row;
+    /// guides are ignored while the focused item is inside them, so
+    /// horizontal browsing within the row is untouched.
+    @discardableResult
+    func addRowFocusGuide(over target: UIView,
+                          preferring environments: [UIFocusEnvironment]) -> UIFocusGuide {
+        let guide = UIFocusGuide()
+        addLayoutGuide(guide)
+        guide.preferredFocusEnvironments = environments
+        NSLayoutConstraint.activate([
+            guide.topAnchor.constraint(equalTo: target.topAnchor),
+            guide.bottomAnchor.constraint(equalTo: target.bottomAnchor),
+            guide.leadingAnchor.constraint(equalTo: leadingAnchor),
+            guide.trailingAnchor.constraint(equalTo: trailingAnchor)
+        ])
+        return guide
+    }
+}
+
 // MARK: - Focus parallax (remote-driven tilt + specular sheen)
 
 /// The native-premium focus treatment: while an element is focused, the Siri

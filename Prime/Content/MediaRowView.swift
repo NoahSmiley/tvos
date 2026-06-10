@@ -47,6 +47,8 @@ final class MediaRowView: UIView {
         collectionView.backgroundColor = .clear
         collectionView.showsHorizontalScrollIndicator = false
         collectionView.clipsToBounds = false
+        // Re-entering the row lands on the card you left, not the nearest.
+        collectionView.remembersLastFocusedIndexPath = true
         // The row spans the full screen width, so UIKit would silently add the
         // 60pt overscan safe-area to our inset — shifting every card 60pt
         // right of the row header. The inset below is the whole margin.
@@ -76,6 +78,10 @@ final class MediaRowView: UIView {
             collectionView.bottomAnchor.constraint(equalTo: bottomAnchor),
             collectionView.heightAnchor.constraint(equalToConstant: rowHeight)
         ])
+
+        // Vertical moves reach this row from any horizontal position, even
+        // when no card sits directly above/below the press.
+        addRowFocusGuide(over: collectionView, preferring: [collectionView])
     }
 
     required init?(coder: NSCoder) { fatalError() }
