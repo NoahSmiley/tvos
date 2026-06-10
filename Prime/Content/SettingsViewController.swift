@@ -2,17 +2,21 @@ import UIKit
 
 final class SettingsViewController: UIViewController {
 
+    /// Left column — interactive settings (Playback, Appearance).
     private let stackView = UIStackView()
-    private let statusLabel = UILabel()
+    /// Right column — read-only connection status (Jellyfin, IPTV).
+    private let infoStack = UIStackView()
     private var qualityValueLabel: UILabel?
+    private weak var soundButton: UIButton?
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
-        setupUI()
+        setupLayout()
+        buildRows()
     }
 
-    private func setupUI() {
+    private func setupLayout() {
         let titleLabel = UILabel()
         titleLabel.text = "Settings"
         titleLabel.font = AppTheme.font(54, weight: .bold)
@@ -20,35 +24,87 @@ final class SettingsViewController: UIViewController {
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(titleLabel)
 
-        stackView.axis = .vertical
-        stackView.spacing = 24
-        stackView.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(stackView)
+        for stack in [stackView, infoStack] {
+            stack.axis = .vertical
+            stack.spacing = 24
+            stack.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(stack)
+        }
 
         NSLayoutConstraint.activate([
             titleLabel.topAnchor.constraint(equalTo: view.topAnchor, constant: 68),
             titleLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Layout.screenPadding),
+
             stackView.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 40),
             stackView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Layout.screenPadding),
-            stackView.widthAnchor.constraint(equalToConstant: 700)
-        ])
+            stackView.widthAnchor.constraint(equalToConstant: 700),
 
-        // Jellyfin Section
+            infoStack.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 40),
+            infoStack.leadingAnchor.constraint(equalTo: stackView.trailingAnchor, constant: 110),
+            infoStack.widthAnchor.constraint(equalToConstant: 620)
+        ])
+    }
+
+    /// (Re)populates both columns. Settings used to be one tall stack that
+    /// quietly grew past the bottom of the screen — rows after ~1080pt
+    /// rendered, but off the visible area, with no way to scroll to them.
+    /// Two columns keep every row on screen: controls left, status right.
+    private func buildRows() {
+        stackView.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        infoStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+
+        // ── Left column: things you can change ──
+
+        addSectionHeader("Playback", to: stackView)
+
+        addInfoRow("Local Network", value: "Full 4K (no transcode)",
+                   color: AppTheme.statusOk, to: stackView)
+
+        let quality = RemoteStreamQuality.current
+        let qualityButton = makeSettingButton(title: "  Remote Quality: \(quality.title)",
+                                              action: #selector(qualityTapped))
+        stackView.addArrangedSubview(qualityButton)
+
+        let qualityDesc = makeDescription(quality.subtitle)
+        stackView.addArrangedSubview(qualityDesc)
+        qualityValueLabel = qualityDesc
+
+        addSpacer(to: stackView)
+
+        addSectionHeader("Appearance", to: stackView)
+
+        let theme = BackgroundTheme.current
+        let themeButton = makeSettingButton(title: "  Background: \(theme.title)",
+                                            action: #selector(themeTapped))
+        stackView.addArrangedSubview(themeButton)
+        stackView.addArrangedSubview(makeDescription("Pick a shade for the app background. Applies immediately."))
+
+        let sound = NavSound.current
+        let soundBtn = makeSettingButton(title: "  Navigation Sound: \(sound.title)",
+                                         action: #selector(soundTapped))
+        stackView.addArrangedSubview(soundBtn)
+        soundButton = soundBtn
+        stackView.addArrangedSubview(makeDescription("The click played as you move around the app. Each option previews when selected."))
+
+        // ── Right column: connection status ──
+
         let jfHost = JellyfinAPI.shared.serverURL?.host ?? "Not configured"
         let jfUser = PrimeConfig.shared.jellyfinUsername.isEmpty
             ? "Not configured"
             : PrimeConfig.shared.jellyfinUsername
-        addSectionHeader("Jellyfin Server")
-        addInfoRow("Server", value: jfHost)
-        addInfoRow("User", value: jfUser)
+        addSectionHeader("Jellyfin Server", to: infoStack)
+        addInfoRow("Server", value: jfHost, to: infoStack)
+        addInfoRow("User", value: jfUser, to: infoStack)
         addInfoRow("Status", value: JellyfinAPI.shared.isAuthenticated ? "Connected" : "Not Connected",
-                    color: JellyfinAPI.shared.isAuthenticated
-                        ? AppTheme.statusOk
-                        : AppTheme.error)
+                   color: JellyfinAPI.shared.isAuthenticated
+                       ? AppTheme.statusOk
+                       : AppTheme.error,
+                   to: infoStack)
         addInfoRow("LAN", value: JellyfinAPI.shared.lanIsReachable ? "Reachable" : "Remote only",
-                    color: JellyfinAPI.shared.lanIsReachable
-                        ? AppTheme.statusOk
-                        : UIColor(white: 0.5, alpha: 1))
+                   color: JellyfinAPI.shared.lanIsReachable
+                       ? AppTheme.statusOk
+                       : UIColor(white: 0.5, alpha: 1),
+                   to: infoStack)
 
         if !JellyfinAPI.shared.isAuthenticated {
             let reconnectButton = UIButton(type: .system)
@@ -59,131 +115,67 @@ final class SettingsViewController: UIViewController {
             reconnectButton.layer.cornerRadius = 14
             reconnectButton.addTarget(self, action: #selector(reconnectTapped), for: .primaryActionTriggered)
             reconnectButton.heightAnchor.constraint(equalToConstant: 64).isActive = true
-            stackView.addArrangedSubview(reconnectButton)
+            infoStack.addArrangedSubview(reconnectButton)
         }
 
-        // Spacer
-        let spacer1 = UIView()
-        spacer1.heightAnchor.constraint(equalToConstant: 40).isActive = true
-        stackView.addArrangedSubview(spacer1)
+        addSpacer(to: infoStack)
 
-        // Playback Section
-        addSectionHeader("Playback")
-
-        addInfoRow("Local Network", value: "Full 4K (no transcode)",
-                   color: AppTheme.statusOk)
-
-        let quality = RemoteStreamQuality.current
-        var qualityConfig = UIButton.Configuration.plain()
-        qualityConfig.title = "  Remote Quality: \(quality.title)"
-        qualityConfig.baseForegroundColor = .white
-        qualityConfig.background.backgroundColor = UIColor.white.withAlphaComponent(0.08)
-        qualityConfig.background.cornerRadius = 14
-        qualityConfig.contentInsets = NSDirectionalEdgeInsets(top: 16, leading: 20, bottom: 16, trailing: 20)
-        qualityConfig.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attr in
-            var attr = attr
-            attr.font = AppTheme.font(26, weight: .semibold)
-            return attr
-        }
-        let qualityButton = UIButton(configuration: qualityConfig)
-        qualityButton.contentHorizontalAlignment = .left
-        qualityButton.addTarget(self, action: #selector(qualityTapped), for: .primaryActionTriggered)
-        stackView.addArrangedSubview(qualityButton)
-
-        let qualityDesc = UILabel()
-        qualityDesc.text = quality.subtitle
-        qualityDesc.font = AppTheme.font(20)
-        qualityDesc.textColor = UIColor(white: 0.5, alpha: 1)
-        qualityDesc.numberOfLines = 0
-        stackView.addArrangedSubview(qualityDesc)
-        qualityValueLabel = qualityDesc
-
-        // Spacer
-        let spacer2 = UIView()
-        spacer2.heightAnchor.constraint(equalToConstant: 40).isActive = true
-        stackView.addArrangedSubview(spacer2)
-
-        // Appearance Section
-        addSectionHeader("Appearance")
-
-        let theme = BackgroundTheme.current
-        var themeConfig = UIButton.Configuration.plain()
-        themeConfig.title = "  Background: \(theme.title)"
-        themeConfig.baseForegroundColor = .white
-        themeConfig.background.backgroundColor = UIColor.white.withAlphaComponent(0.08)
-        themeConfig.background.cornerRadius = 14
-        themeConfig.contentInsets = NSDirectionalEdgeInsets(top: 16, leading: 20, bottom: 16, trailing: 20)
-        themeConfig.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attr in
-            var attr = attr
-            attr.font = AppTheme.font(26, weight: .semibold)
-            return attr
-        }
-        let themeButton = UIButton(configuration: themeConfig)
-        themeButton.contentHorizontalAlignment = .left
-        themeButton.addTarget(self, action: #selector(themeTapped), for: .primaryActionTriggered)
-        stackView.addArrangedSubview(themeButton)
-
-        let themeDesc = UILabel()
-        themeDesc.text = "Pick a shade for the app background. Applies immediately."
-        themeDesc.font = AppTheme.font(20)
-        themeDesc.textColor = UIColor(white: 0.5, alpha: 1)
-        themeDesc.numberOfLines = 0
-        stackView.addArrangedSubview(themeDesc)
-
-        // Navigation sound
-        let sound = NavSound.current
-        var soundConfig = UIButton.Configuration.plain()
-        soundConfig.title = "  Navigation Sound: \(sound.title)"
-        soundConfig.baseForegroundColor = .white
-        soundConfig.background.backgroundColor = UIColor.white.withAlphaComponent(0.08)
-        soundConfig.background.cornerRadius = 14
-        soundConfig.contentInsets = NSDirectionalEdgeInsets(top: 16, leading: 20, bottom: 16, trailing: 20)
-        soundConfig.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attr in
-            var attr = attr
-            attr.font = AppTheme.font(26, weight: .semibold)
-            return attr
-        }
-        let soundBtn = UIButton(configuration: soundConfig)
-        soundBtn.contentHorizontalAlignment = .left
-        soundBtn.addTarget(self, action: #selector(soundTapped), for: .primaryActionTriggered)
-        stackView.addArrangedSubview(soundBtn)
-        soundButton = soundBtn
-
-        let soundDesc = UILabel()
-        soundDesc.text = "The click played as you move around the app. Each option previews when selected."
-        soundDesc.font = AppTheme.font(20)
-        soundDesc.textColor = UIColor(white: 0.5, alpha: 1)
-        soundDesc.numberOfLines = 0
-        stackView.addArrangedSubview(soundDesc)
-
-        // Spacer
-        let spacer3 = UIView()
-        spacer3.heightAnchor.constraint(equalToConstant: 40).isActive = true
-        stackView.addArrangedSubview(spacer3)
-
-        // IPTV Section
         let xtHost = URL(string: PrimeConfig.shared.xtreamServerURL)?.host
             ?? PrimeConfig.shared.xtreamServerURL
         let xtUser = PrimeConfig.shared.xtreamUsername.isEmpty
             ? "Not configured"
             : PrimeConfig.shared.xtreamUsername
-        addSectionHeader("IPTV (Xtream)")
-        addInfoRow("Server", value: xtHost.isEmpty ? "Not configured" : xtHost)
-        addInfoRow("Username", value: xtUser)
+        addSectionHeader("IPTV (Xtream)", to: infoStack)
+        addInfoRow("Server", value: xtHost.isEmpty ? "Not configured" : xtHost, to: infoStack)
+        addInfoRow("Username", value: xtUser, to: infoStack)
         addInfoRow("Status",
                    value: PrimeConfig.shared.isXtreamConfigured ? "Active" : "Inactive",
-                   color: PrimeConfig.shared.isXtreamConfigured ? AppTheme.statusOk : AppTheme.error)
+                   color: PrimeConfig.shared.isXtreamConfigured ? AppTheme.statusOk : AppTheme.error,
+                   to: infoStack)
     }
 
-    private func addSectionHeader(_ title: String) {
+    private func makeSettingButton(title: String, action: Selector) -> UIButton {
+        var config = UIButton.Configuration.plain()
+        config.title = title
+        config.baseForegroundColor = .white
+        config.background.backgroundColor = UIColor.white.withAlphaComponent(0.08)
+        config.background.cornerRadius = 14
+        config.contentInsets = NSDirectionalEdgeInsets(top: 16, leading: 20, bottom: 16, trailing: 20)
+        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attr in
+            var attr = attr
+            attr.font = AppTheme.font(26, weight: .semibold)
+            return attr
+        }
+        let button = UIButton(configuration: config)
+        button.contentHorizontalAlignment = .left
+        button.addTarget(self, action: action, for: .primaryActionTriggered)
+        return button
+    }
+
+    private func makeDescription(_ text: String) -> UILabel {
+        let label = UILabel()
+        label.text = text
+        label.font = AppTheme.font(20)
+        label.textColor = UIColor(white: 0.5, alpha: 1)
+        label.numberOfLines = 0
+        return label
+    }
+
+    private func addSpacer(to stack: UIStackView) {
+        let spacer = UIView()
+        spacer.heightAnchor.constraint(equalToConstant: 40).isActive = true
+        stack.addArrangedSubview(spacer)
+    }
+
+    private func addSectionHeader(_ title: String, to stack: UIStackView) {
         let label = UILabel()
         label.text = title
         label.font = AppTheme.font(32, weight: .bold)
         label.textColor = AppTheme.textActive
-        stackView.addArrangedSubview(label)
+        stack.addArrangedSubview(label)
     }
 
-    private func addInfoRow(_ label: String, value: String, color: UIColor = .white) {
+    private func addInfoRow(_ label: String, value: String, color: UIColor = .white, to stack: UIStackView) {
         let row = UIStackView()
         row.axis = .horizontal
         row.distribution = .fill
@@ -203,10 +195,8 @@ final class SettingsViewController: UIViewController {
         row.addArrangedSubview(keyLabel)
         row.addArrangedSubview(valueLabel)
         row.heightAnchor.constraint(equalToConstant: 44).isActive = true
-        stackView.addArrangedSubview(row)
+        stack.addArrangedSubview(row)
     }
-
-    private weak var soundButton: UIButton?
 
     @objc private func soundTapped() {
         let alert = UIAlertController(
@@ -241,8 +231,7 @@ final class SettingsViewController: UIViewController {
             let title = isCurrent ? "\(quality.title)  ✓" : quality.title
             alert.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
                 quality.save()
-                self?.stackView.arrangedSubviews.forEach { $0.removeFromSuperview() }
-                self?.setupUI()
+                self?.buildRows()
             })
         }
 
@@ -262,8 +251,7 @@ final class SettingsViewController: UIViewController {
             let title = isCurrent ? "\(theme.title)  ✓" : "\(theme.title)  \(theme.hex)"
             alert.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
                 theme.save()
-                self?.stackView.arrangedSubviews.forEach { $0.removeFromSuperview() }
-                self?.setupUI()
+                self?.buildRows()
             })
         }
 
@@ -274,9 +262,7 @@ final class SettingsViewController: UIViewController {
     @objc private func reconnectTapped() {
         Task {
             await JellyfinAPI.shared.autoLogin()
-            // Rebuild UI
-            stackView.arrangedSubviews.forEach { $0.removeFromSuperview() }
-            setupUI()
+            buildRows()
         }
     }
 }
