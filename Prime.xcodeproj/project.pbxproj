@@ -24,7 +24,6 @@
 		A100000E /* MediaCardCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000E /* MediaCardCell.swift */; };
 		A100000F /* LibraryViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000F /* LibraryViewController.swift */; };
 		A1000010 /* DetailViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000010 /* DetailViewController.swift */; };
-		A1000011 /* EpisodesViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000011 /* EpisodesViewController.swift */; };
 		A1000012 /* LiveTVViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000012 /* LiveTVViewController.swift */; };
 		A1000013 /* SearchViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000013 /* SearchViewController.swift */; };
 		A1000014 /* SettingsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000014 /* SettingsViewController.swift */; };
@@ -54,13 +53,11 @@
 		A1000082 /* JellyfinItemsResponse.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000082 /* JellyfinItemsResponse.swift */; };
 		A1000083 /* JellyfinItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000083 /* JellyfinItem.swift */; };
 		A1000084 /* JellyfinUserData.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000084 /* JellyfinUserData.swift */; };
-		A1000085 /* JellyfinNamedItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000085 /* JellyfinNamedItem.swift */; };
 		A1000086 /* JellyfinPerson.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000086 /* JellyfinPerson.swift */; };
 		A1000087 /* JellyfinChapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000087 /* JellyfinChapter.swift */; };
 		A1000088 /* JellyfinMediaStream.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000088 /* JellyfinMediaStream.swift */; };
 		A1000089 /* JellyfinLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000089 /* JellyfinLibrary.swift */; };
 		A100008A /* JellyfinLibraryResponse.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100008A /* JellyfinLibraryResponse.swift */; };
-		A100008C /* JellyfinMediaSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100008C /* JellyfinMediaSource.swift */; };
 		A10000A0 /* XtreamCategory.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000A0 /* XtreamCategory.swift */; };
 		A10000A1 /* XtreamStream.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000A1 /* XtreamStream.swift */; };
 		A10000A2 /* XtreamEPGEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000A2 /* XtreamEPGEntry.swift */; };
@@ -69,7 +66,6 @@
 		A10000B0 /* LibraryType.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000B0 /* LibraryType.swift */; };
 		A10000B1 /* MediaRowStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000B1 /* MediaRowStyle.swift */; };
 		A10000B2 /* MediaRowDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000B2 /* MediaRowDelegate.swift */; };
-		A10000B4 /* LiveTVCardCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000B4 /* LiveTVCardCell.swift */; };
 		A10000C0 /* CastCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000C0 /* CastCell.swift */; };
 		A10000C1 /* SeasonPillButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000C1 /* SeasonPillButton.swift */; };
 		A10000C2 /* EpisodeRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000C2 /* EpisodeRowView.swift */; };
@@ -77,10 +73,7 @@
 		A10000C4 /* SkeletonRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000C4 /* SkeletonRowView.swift */; };
 		A10000C5 /* SkeletonGridView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000C5 /* SkeletonGridView.swift */; };
 		A10000C6 /* SkeletonEpisodeRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000C6 /* SkeletonEpisodeRowView.swift */; };
-		A10000C7 /* PosterPickerViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000C7 /* PosterPickerViewController.swift */; };
-		A10000C8 /* PosterPickerCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000C8 /* PosterPickerCell.swift */; };
 		A10000C9 /* SearchResultsController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000C9 /* SearchResultsController.swift */; };
-		A10000D2 /* EpisodeCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000D2 /* EpisodeCell.swift */; };
 		A10000E0 /* SidebarDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000E0 /* SidebarDelegate.swift */; };
 		A10000E1 /* JellyfinError.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000E1 /* JellyfinError.swift */; };
 		A10000E2 /* HeroBannerDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000E2 /* HeroBannerDelegate.swift */; };
@@ -112,7 +105,6 @@
 		B100000E /* MediaCardCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaCardCell.swift; sourceTree = "<group>"; };
 		B100000F /* LibraryViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryViewController.swift; sourceTree = "<group>"; };
 		B1000010 /* DetailViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailViewController.swift; sourceTree = "<group>"; };
-		B1000011 /* EpisodesViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EpisodesViewController.swift; sourceTree = "<group>"; };
 		B1000012 /* LiveTVViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTVViewController.swift; sourceTree = "<group>"; };
 		B1000013 /* SearchViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchViewController.swift; sourceTree = "<group>"; };
 		B1000014 /* SettingsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsViewController.swift; sourceTree = "<group>"; };
@@ -143,13 +135,11 @@
 		B1000082 /* JellyfinItemsResponse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JellyfinItemsResponse.swift; sourceTree = "<group>"; };
 		B1000083 /* JellyfinItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JellyfinItem.swift; sourceTree = "<group>"; };
 		B1000084 /* JellyfinUserData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JellyfinUserData.swift; sourceTree = "<group>"; };
-		B1000085 /* JellyfinNamedItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JellyfinNamedItem.swift; sourceTree = "<group>"; };
 		B1000086 /* JellyfinPerson.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JellyfinPerson.swift; sourceTree = "<group>"; };
 		B1000087 /* JellyfinChapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JellyfinChapter.swift; sourceTree = "<group>"; };
 		B1000088 /* JellyfinMediaStream.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JellyfinMediaStream.swift; sourceTree = "<group>"; };
 		B1000089 /* JellyfinLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JellyfinLibrary.swift; sourceTree = "<group>"; };
 		B100008A /* JellyfinLibraryResponse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JellyfinLibraryResponse.swift; sourceTree = "<group>"; };
-		B100008C /* JellyfinMediaSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JellyfinMediaSource.swift; sourceTree = "<group>"; };
 		B10000A0 /* XtreamCategory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XtreamCategory.swift; sourceTree = "<group>"; };
 		B10000A1 /* XtreamStream.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XtreamStream.swift; sourceTree = "<group>"; };
 		B10000A2 /* XtreamEPGEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XtreamEPGEntry.swift; sourceTree = "<group>"; };
@@ -158,7 +148,6 @@
 		B10000B0 /* LibraryType.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryType.swift; sourceTree = "<group>"; };
 		B10000B1 /* MediaRowStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaRowStyle.swift; sourceTree = "<group>"; };
 		B10000B2 /* MediaRowDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaRowDelegate.swift; sourceTree = "<group>"; };
-		B10000B4 /* LiveTVCardCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTVCardCell.swift; sourceTree = "<group>"; };
 		B10000C0 /* CastCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CastCell.swift; sourceTree = "<group>"; };
 		B10000C1 /* SeasonPillButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeasonPillButton.swift; sourceTree = "<group>"; };
 		B10000C2 /* EpisodeRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EpisodeRowView.swift; sourceTree = "<group>"; };
@@ -166,10 +155,7 @@
 		B10000C4 /* SkeletonRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkeletonRowView.swift; sourceTree = "<group>"; };
 		B10000C5 /* SkeletonGridView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkeletonGridView.swift; sourceTree = "<group>"; };
 		B10000C6 /* SkeletonEpisodeRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkeletonEpisodeRowView.swift; sourceTree = "<group>"; };
-		B10000C7 /* PosterPickerViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PosterPickerViewController.swift; sourceTree = "<group>"; };
-		B10000C8 /* PosterPickerCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PosterPickerCell.swift; sourceTree = "<group>"; };
 		B10000C9 /* SearchResultsController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchResultsController.swift; sourceTree = "<group>"; };
-		B10000D2 /* EpisodeCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EpisodeCell.swift; sourceTree = "<group>"; };
 		B10000E0 /* SidebarDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarDelegate.swift; sourceTree = "<group>"; };
 		B10000E1 /* JellyfinError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JellyfinError.swift; sourceTree = "<group>"; };
 		B10000E2 /* HeroBannerDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeroBannerDelegate.swift; sourceTree = "<group>"; };
@@ -236,13 +222,11 @@
 				B1000082 /* JellyfinItemsResponse.swift */,
 				B1000083 /* JellyfinItem.swift */,
 				B1000084 /* JellyfinUserData.swift */,
-				B1000085 /* JellyfinNamedItem.swift */,
 				B1000086 /* JellyfinPerson.swift */,
 				B1000087 /* JellyfinChapter.swift */,
 				B1000088 /* JellyfinMediaStream.swift */,
 				B1000089 /* JellyfinLibrary.swift */,
 				B100008A /* JellyfinLibraryResponse.swift */,
-				B100008C /* JellyfinMediaSource.swift */,
 				B10000A0 /* XtreamCategory.swift */,
 				B10000A1 /* XtreamStream.swift */,
 				B10000A2 /* XtreamEPGEntry.swift */,
@@ -291,7 +275,6 @@
 				B1000019 /* HeroBannerView.swift */,
 				B100000F /* LibraryViewController.swift */,
 				B1000010 /* DetailViewController.swift */,
-				B1000011 /* EpisodesViewController.swift */,
 				B1000012 /* LiveTVViewController.swift */,
 				B1000013 /* SearchViewController.swift */,
 				B1000014 /* SettingsViewController.swift */,
@@ -300,7 +283,6 @@
 				B100001F /* CollectionViewController.swift */,
 				B10000B1 /* MediaRowStyle.swift */,
 				B10000B2 /* MediaRowDelegate.swift */,
-				B10000B4 /* LiveTVCardCell.swift */,
 				B10000C0 /* CastCell.swift */,
 				B10000C1 /* SeasonPillButton.swift */,
 				B10000C2 /* EpisodeRowView.swift */,
@@ -308,10 +290,7 @@
 				B10000C4 /* SkeletonRowView.swift */,
 				B10000C5 /* SkeletonGridView.swift */,
 				B10000C6 /* SkeletonEpisodeRowView.swift */,
-				B10000C7 /* PosterPickerViewController.swift */,
-				B10000C8 /* PosterPickerCell.swift */,
 				B10000C9 /* SearchResultsController.swift */,
-				B10000D2 /* EpisodeCell.swift */,
 				B10000E2 /* HeroBannerDelegate.swift */,
 				B10000E3 /* LiveTVCard.swift */,
 				B10000E4 /* CollectionMovieCard.swift */,
@@ -466,7 +445,6 @@
 				A100000E /* MediaCardCell.swift in Sources */,
 				A100000F /* LibraryViewController.swift in Sources */,
 				A1000010 /* DetailViewController.swift in Sources */,
-				A1000011 /* EpisodesViewController.swift in Sources */,
 				A1000012 /* LiveTVViewController.swift in Sources */,
 				A1000013 /* SearchViewController.swift in Sources */,
 				A1000014 /* SettingsViewController.swift in Sources */,
@@ -484,13 +462,11 @@
 				A1000082 /* JellyfinItemsResponse.swift in Sources */,
 				A1000083 /* JellyfinItem.swift in Sources */,
 				A1000084 /* JellyfinUserData.swift in Sources */,
-				A1000085 /* JellyfinNamedItem.swift in Sources */,
 				A1000086 /* JellyfinPerson.swift in Sources */,
 				A1000087 /* JellyfinChapter.swift in Sources */,
 				A1000088 /* JellyfinMediaStream.swift in Sources */,
 				A1000089 /* JellyfinLibrary.swift in Sources */,
 				A100008A /* JellyfinLibraryResponse.swift in Sources */,
-				A100008C /* JellyfinMediaSource.swift in Sources */,
 				A10000A0 /* XtreamCategory.swift in Sources */,
 				A10000A1 /* XtreamStream.swift in Sources */,
 				A10000A2 /* XtreamEPGEntry.swift in Sources */,
@@ -499,7 +475,6 @@
 				A10000B0 /* LibraryType.swift in Sources */,
 				A10000B1 /* MediaRowStyle.swift in Sources */,
 				A10000B2 /* MediaRowDelegate.swift in Sources */,
-				A10000B4 /* LiveTVCardCell.swift in Sources */,
 				A10000C0 /* CastCell.swift in Sources */,
 				A10000C1 /* SeasonPillButton.swift in Sources */,
 				A10000C2 /* EpisodeRowView.swift in Sources */,
@@ -507,10 +482,7 @@
 				A10000C4 /* SkeletonRowView.swift in Sources */,
 				A10000C5 /* SkeletonGridView.swift in Sources */,
 				A10000C6 /* SkeletonEpisodeRowView.swift in Sources */,
-				A10000C7 /* PosterPickerViewController.swift in Sources */,
-				A10000C8 /* PosterPickerCell.swift in Sources */,
 				A10000C9 /* SearchResultsController.swift in Sources */,
-				A10000D2 /* EpisodeCell.swift in Sources */,
 				A10000E0 /* SidebarDelegate.swift in Sources */,
 				A10000E1 /* JellyfinError.swift in Sources */,
 				A10000E2 /* HeroBannerDelegate.swift in Sources */,
