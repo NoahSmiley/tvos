@@ -214,6 +214,11 @@ final class RootViewController: UIViewController {
 
         guard let next = context.nextFocusedView else { return }
         lastTrackedFocusedView = next
+
+        // Custom navigation sounds play here, at constant volume.
+        if context.previouslyFocusedItem != nil {
+            NavSoundPlayer.play(NavSound.current)
+        }
         let nextInSidebar = next.isDescendant(of: sidebarVC.view)
         let prevInContent = context.previouslyFocusedView.map { $0.isDescendant(of: contentContainerView) } ?? false
 
@@ -468,12 +473,15 @@ final class RootViewController: UIViewController {
 
     // MARK: - Focus Sound
 
-    /// Every focus move plays the user's chosen navigation sound (RootVC is
-    /// an ancestor environment of all content, so this is consulted whenever
-    /// no descendant overrides it). "System" defers to the tvOS click; "Off"
-    /// resolves to a registered silence.
+    /// "System" defers to the tvOS click. Custom sounds resolve to registered
+    /// SILENCE here and are self-played in didUpdateFocus instead — the focus
+    /// engine spatializes its sounds (pan/volume by screen position) and
+    /// ducks them while scrolling fast, which made the click volume wander.
     override func soundIdentifierForFocusUpdate(in context: UIFocusUpdateContext) -> UIFocusSoundIdentifier? {
-        NavSound.current.soundIdentifier ?? .default
+        switch NavSound.current {
+        case .system: return .default
+        default:      return NavSound.off.soundIdentifier
+        }
     }
 
     // MARK: - Back Button

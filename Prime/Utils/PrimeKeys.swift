@@ -1,4 +1,5 @@
 import UIKit
+import AudioToolbox
 
 /// Namespaced UserDefaults keys. All persisted state must route through here so
 /// the namespace is consistent and grep-discoverable.
@@ -138,5 +139,30 @@ enum NavSound: String, CaseIterable {
 
     func save() {
         UserDefaults.standard.set(rawValue, forKey: PrimeKeys.navSound)
+    }
+}
+
+
+/// Plays navigation sounds directly (AudioToolbox), bypassing the focus
+/// engine's playback — which spatializes (pans/attenuates by the focused
+/// item's screen position) and ducks during fast scrolling, making volume
+/// wander. Self-played sounds are constant.
+enum NavSoundPlayer {
+
+    private static var cache: [NavSound: SystemSoundID] = [:]
+
+    static func play(_ sound: NavSound) {
+        guard sound != .off, sound != .system, let file = sound.fileName else { return }
+        if cache[sound] == nil,
+           let url = Bundle.main.url(forResource: file, withExtension: "wav",
+                                     subdirectory: "Sounds") {
+            var soundId: SystemSoundID = 0
+            if AudioServicesCreateSystemSoundID(url as CFURL, &soundId) == noErr {
+                cache[sound] = soundId
+            }
+        }
+        if let soundId = cache[sound] {
+            AudioServicesPlaySystemSound(soundId)
+        }
     }
 }

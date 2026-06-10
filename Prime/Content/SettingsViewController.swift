@@ -1,5 +1,4 @@
 import UIKit
-import AVFoundation
 
 final class SettingsViewController: UIViewController {
 
@@ -208,7 +207,6 @@ final class SettingsViewController: UIViewController {
     }
 
     private weak var soundButton: UIButton?
-    private var previewPlayer: AVAudioPlayer?
 
     @objc private func soundTapped() {
         let alert = UIAlertController(
@@ -229,14 +227,10 @@ final class SettingsViewController: UIViewController {
         present(alert, animated: true)
     }
 
-    /// Audition the pick immediately — choosing a sound you can't hear is
-    /// guesswork.
+    /// Audition the pick immediately — through the same path navigation uses,
+    /// so what you hear is exactly what you get.
     private func preview(_ sound: NavSound) {
-        guard let file = sound.fileName, sound != .off,
-              let url = Bundle.main.url(forResource: file, withExtension: "wav",
-                                        subdirectory: "Sounds") else { return }
-        previewPlayer = try? AVAudioPlayer(contentsOf: url)
-        previewPlayer?.play()
+        NavSoundPlayer.play(sound)
     }
 
     @objc private func qualityTapped() {
