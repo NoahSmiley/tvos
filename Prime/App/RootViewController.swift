@@ -57,7 +57,20 @@ final class RootViewController: UIViewController {
         setupSidebar()
         setupFocusGuides()
         sidebarVC.delegate = self
+        #if DEBUG
+        // Audit hook: boot straight into a tab in the simulator
+        // (SIMCTL_CHILD_PRIME_BOOT_TAB=liveTV) — the sim's hardware-keyboard
+        // routing is unreliable, so visual audits need a direct door.
+        if let boot = ProcessInfo.processInfo.environment["PRIME_BOOT_TAB"],
+           let dest = SidebarDestination.allCases.first(where: { "\($0)" == boot }) {
+            navigateTo(dest)
+            sidebarVC.selectDestination(dest, animated: false)
+        } else {
+            navigateTo(.home)
+        }
+        #else
         navigateTo(.home)
+        #endif
     }
 
     override func viewDidLayoutSubviews() {
@@ -220,6 +233,7 @@ final class RootViewController: UIViewController {
         }
         let nextInSidebar = next.isDescendant(of: sidebarVC.view)
         let prevInContent = context.previouslyFocusedView.map { $0.isDescendant(of: contentContainerView) } ?? false
+        let prevInSidebar = context.previouslyFocusedView.map { $0.isDescendant(of: sidebarVC.view) } ?? false
 
         // Save the last focused content view when leaving content
         if nextInSidebar && prevInContent, let prev = context.previouslyFocusedView {
@@ -269,12 +283,23 @@ final class RootViewController: UIViewController {
 
         // Expand/collapse
         if suppressSidebarExpand {
-            // During back navigation, don't expand sidebar even if focus passes through it
             if !nextInSidebar {
+                // During back navigation, don't expand the rail even if focus
+                // passes through it on the way to content.
                 suppressSidebarExpand = false
                 if isSidebarExpanded {
                     coordinator.addCoordinatedAnimations({
                         self.animateSidebar(expanded: false)
+                    }, completion: nil)
+                }
+            } else if prevInSidebar {
+                // Focus is MOVING within the rail — that's the user
+                // deliberately navigating it, not a transient pass-through.
+                // Stop suppressing and open up.
+                suppressSidebarExpand = false
+                if !isSidebarExpanded {
+                    coordinator.addCoordinatedAnimations({
+                        self.animateSidebar(expanded: true)
                     }, completion: nil)
                 }
             }

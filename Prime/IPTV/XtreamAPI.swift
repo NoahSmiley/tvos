@@ -16,6 +16,10 @@ final class XtreamAPI {
     // `cacheLock` — unsynchronized Dictionary mutation is undefined behavior.
     private var epgCache: [Int: (entries: [XtreamEPGEntry], fetched: Date)] = [:]
     private let epgCacheDuration: TimeInterval = 300 // 5 minutes
+    /// Streams whose EPG fetch recently failed — don't hammer a 502ing
+    /// provider with per-focus refetches.
+    private var epgFailures: [Int: Date] = [:]
+    private let epgFailureCooldown: TimeInterval = 120
 
     // Channel lists change ~daily; Home (recents) and the Live TV tab both
     // want them, often seconds apart. Key "" = the uncategorized full list.
@@ -144,21 +148,29 @@ final class XtreamAPI {
     func getCachedEPG(streamId: Int) async -> [XtreamEPGEntry] {
         cacheLock.lock()
         let cached = epgCache[streamId]
+        let failedAt = epgFailures[streamId]
         cacheLock.unlock()
         if let cached, Date().timeIntervalSince(cached.fetched) < epgCacheDuration {
             return cached.entries
+        }
+        if let failedAt, Date().timeIntervalSince(failedAt) < epgFailureCooldown {
+            return []
         }
 
         do {
             let entries = try await getEPG(streamId: streamId)
             cacheLock.lock()
             epgCache[streamId] = (entries, Date())
+            epgFailures[streamId] = nil
             cacheLock.unlock()
             return entries
         } catch {
             // Empty result still degrades gracefully (UI shows "Live"), but log
             // so a 401/500 from the provider is diagnosable instead of silent.
             Log.error(.xtream, "EPG fetch failed for stream \(streamId): \(error)")
+            cacheLock.lock()
+            epgFailures[streamId] = Date()
+            cacheLock.unlock()
             return []
         }
     }
@@ -205,6 +217,9 @@ final class XtreamAPI {
 
             if Task.isCancelled { return }
             if !delta.isEmpty { await onBatch(delta) }
+            // Breathe between batches — full-speed bursts of hundreds of
+            // requests are exactly what makes providers start 502ing.
+            try? await Task.sleep(nanoseconds: 120_000_000)
         }
     }
 

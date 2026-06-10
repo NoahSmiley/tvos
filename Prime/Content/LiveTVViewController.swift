@@ -97,6 +97,18 @@ final class LiveTVViewController: UIViewController {
         updateHeroVisibility()
     }
 
+    /// Focusing anything in the billboard means "take me to the top" — the
+    /// scroll engine on its own only reveals the focused button, leaving the
+    /// logo, title, and page header cropped above the viewport.
+    override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
+        super.didUpdateFocus(in: context, with: coordinator)
+        if let next = context.nextFocusedView, next.isDescendant(of: hero) {
+            coordinator.addCoordinatedAnimations({
+                self.scrollView.setContentOffset(.zero, animated: false)
+            }, completion: nil)
+        }
+    }
+
     /// Entering this page lands on the first shelf — a geometric focus search
     /// can fail here because the nearest cards sit under the expanded rail.
     override var preferredFocusEnvironments: [UIFocusEnvironment] {
@@ -499,8 +511,19 @@ final class LiveTVViewController: UIViewController {
                     self.hero.updateProgram(entry)
                 }
             }
+            // Provider EPG endpoints flake (502 bursts). If the entire sweep
+            // came back empty, try once more in a couple of minutes instead
+            // of leaving the page sterile until the next visit.
+            guard let self, !Task.isCancelled, self.epgCache.isEmpty,
+                  !self.didRetryEPG else { return }
+            self.didRetryEPG = true
+            try? await Task.sleep(nanoseconds: 130_000_000_000)
+            guard !Task.isCancelled else { return }
+            self.loadEPGForAllChannels()
         }
     }
+
+    private var didRetryEPG = false
 
     // MARK: - Actions
 

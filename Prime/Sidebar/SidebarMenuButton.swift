@@ -28,7 +28,6 @@ final class SidebarMenuButton: UIButton {
 
     private func setupViews(destination: SidebarDestination) {
         backgroundColor = .clear
-        layer.cornerRadius = 32   // capsule against the fixed 64pt height
         layer.cornerCurve = .continuous
         clipsToBounds = false
 
@@ -73,6 +72,14 @@ final class SidebarMenuButton: UIButton {
             iconH
         ])
         NSLayoutConstraint.activate(titleConstraints)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // True capsule for the button's CURRENT shape. A hardcoded 32
+        // (designed for the wide expanded button) exceeded half the collapsed
+        // ~40pt width and rendered the focus fill as a pointed lens.
+        layer.cornerRadius = min(bounds.width, bounds.height) / 2
     }
 
     // MARK: - State

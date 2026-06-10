@@ -84,11 +84,11 @@ final class LiveTVHeroView: UIView {
 
         // Same scrim language as the Home hero: text always reads.
         leftScrim.colors = [
-            UIColor(white: 0.01, alpha: 0.88).cgColor,
-            UIColor(white: 0.01, alpha: 0.42).cgColor,
+            UIColor(white: 0.01, alpha: 0.94).cgColor,
+            UIColor(white: 0.01, alpha: 0.55).cgColor,
             UIColor.clear.cgColor
         ]
-        leftScrim.locations = [0.0, 0.38, 0.68]
+        leftScrim.locations = [0.0, 0.42, 0.75]
         leftScrim.startPoint = CGPoint(x: 0, y: 0.5)
         leftScrim.endPoint = CGPoint(x: 1, y: 0.5)
         layer.addSublayer(leftScrim)
@@ -164,7 +164,7 @@ final class LiveTVHeroView: UIView {
             previewView.bottomAnchor.constraint(equalTo: bottomAnchor),
 
             logoImageView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: lead),
-            logoImageView.topAnchor.constraint(equalTo: topAnchor, constant: 38),
+            logoImageView.bottomAnchor.constraint(equalTo: eyebrowLabel.topAnchor, constant: -22),
             logoImageView.widthAnchor.constraint(lessThanOrEqualToConstant: 220),
             logoImageView.heightAnchor.constraint(equalToConstant: 64),
 
@@ -254,10 +254,13 @@ final class LiveTVHeroView: UIView {
     private var currentCleanName: String = ""
 
     private static func metaText(channel: String, program: XtreamEPGEntry?) -> NSAttributedString {
-        var parts: [String] = [channel.uppercased()]
+        // With no program data the title IS the channel name — repeating it
+        // here read as a glitch. The meta line then just says LIVE.
+        var parts: [String] = []
         if let program,
            let start = XtreamAPI.epgDateFormatter.date(from: program.start),
            let end = XtreamAPI.epgDateFormatter.date(from: program.end) {
+            parts.append(channel.uppercased())
             let f = XtreamAPI.epgDisplayFormatter
             parts.append("\(f.string(from: start)) – \(f.string(from: end))".uppercased())
             if let mins = program.minutesRemaining { parts.append("\(mins)M LEFT") }
