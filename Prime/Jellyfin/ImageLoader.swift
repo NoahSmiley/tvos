@@ -8,8 +8,21 @@ final class ImageLoader {
     private var activeTasks: [String: Task<UIImage?, Never>] = [:]
     private let queue = DispatchQueue(label: "me.athion.prime.imageloader", attributes: .concurrent)
 
+    /// Artwork-tuned session. The shared session's URLCache is far too small
+    /// for walls of 600–1920px art, so every cold launch re-downloaded the
+    /// entire home screen; a disk-backed cache turns relaunches into local
+    /// reads (or cheap 304 revalidations).
+    private let session: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.urlCache = URLCache(memoryCapacity: 50 * 1024 * 1024,
+                                   diskCapacity: 500 * 1024 * 1024)
+        return URLSession(configuration: config)
+    }()
+
     private init() {
-        cache.countLimit = 300
+        // 300 sounded generous until Live TV: hundreds of channel logos
+        // cycling through evicted the home screen's posters every visit.
+        cache.countLimit = 600
         cache.totalCostLimit = 100 * 1024 * 1024 // 100 MB
     }
 
@@ -29,9 +42,10 @@ final class ImageLoader {
         // window between the two).
         let task: Task<UIImage?, Never> = queue.sync(flags: .barrier) {
             if let existing = activeTasks[mapKey] { return existing }
+            let session = self.session
             let newTask = Task<UIImage?, Never> { [weak self] in
                 do {
-                    let (data, _) = try await URLSession.shared.data(from: url)
+                    let (data, _) = try await session.data(from: url)
                     guard let decoded = UIImage(data: data) else { return nil }
                     // Force-decode here, off the main thread. UIImage(data:)
                     // defers JPEG decode to first *render* — which is the main
@@ -62,8 +76,43 @@ final class ImageLoader {
         return result
     }
 
-    func clearCache() {
-        cache.removeAllObjects()
+    // MARK: - Dominant color memo
+
+    /// `dominantColor` decodes and walks the full bitmap — worth doing exactly
+    /// once per artwork, not once per cell configure as posters scroll in and
+    /// out of view.
+    private static let colorCache = NSCache<NSString, UIColor>()
+
+    static func cachedDominantColor(for image: UIImage, key: String) async -> UIColor? {
+        if let hit = colorCache.object(forKey: key as NSString) { return hit }
+        guard let color = await Task.detached(priority: .utility, operation: { image.dominantColor }).value
+        else { return nil }
+        colorCache.setObject(color, forKey: key as NSString)
+        return color
+    }
+
+    /// Channel-logo analysis (dark-logo detection + dominant color), memoized
+    /// per logo URL — the same logos reappear on every Live TV rebuild.
+    private final class LogoAnalysis {
+        let isDark: Bool
+        let dominant: UIColor?
+        init(isDark: Bool, dominant: UIColor?) {
+            self.isDark = isDark
+            self.dominant = dominant
+        }
+    }
+
+    private static let logoCache = NSCache<NSString, LogoAnalysis>()
+
+    static func cachedLogoAnalysis(for image: UIImage, key: String) async -> (isDark: Bool, dominant: UIColor?) {
+        if let hit = logoCache.object(forKey: key as NSString) {
+            return (hit.isDark, hit.dominant)
+        }
+        let result = await Task.detached(priority: .utility) {
+            (image.isDark, image.dominantColor)
+        }.value
+        logoCache.setObject(LogoAnalysis(isDark: result.0, dominant: result.1), forKey: key as NSString)
+        return result
     }
 }
 

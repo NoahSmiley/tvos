@@ -86,6 +86,7 @@ final class LibraryViewController: UIViewController {
         collectionView.register(MediaCardCell.self, forCellWithReuseIdentifier: "MediaCell")
         collectionView.dataSource = self
         collectionView.delegate = self
+        collectionView.prefetchDataSource = self
         collectionView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(collectionView)
 
@@ -121,9 +122,20 @@ final class LibraryViewController: UIViewController {
                 )
                 guard !Task.isCancelled else { return }
                 self.totalItems = response.totalRecordCount
+                let start = self.items.count
                 self.items.append(contentsOf: response.items)
                 self.removeSkeleton()
-                self.collectionView.reloadData()
+                if start == 0 {
+                    self.collectionView.reloadData()
+                } else {
+                    // Appending pages must not reloadData: that reconfigures
+                    // every visible cell (blank-flash + restarted loads) and
+                    // churns the focus engine mid-scroll.
+                    let paths = (start..<self.items.count).map { IndexPath(item: $0, section: 0) }
+                    self.collectionView.performBatchUpdates {
+                        self.collectionView.insertItems(at: paths)
+                    }
+                }
             } catch {
                 Log.error(.jellyfin, "Library load failed: \(error)")
                 self.removeSkeleton()
@@ -190,8 +202,18 @@ extension LibraryViewController: UICollectionViewDataSource, UICollectionViewDel
             let vc: UIViewController = item.type == "BoxSet"
                 ? CollectionViewController(item: item)
                 : DetailViewController(item: item)
-            let source = (collectionView.cellForItem(at: indexPath) as? MediaCardCell)?.zoomSourceView
-            rootVC.showDetail(vc, from: source)
+            rootVC.showDetail(vc)
+        }
+    }
+}
+
+extension LibraryViewController: UICollectionViewDataSourcePrefetching {
+    /// Warm the poster cache for cells the scroll is about to reach — the
+    /// loader dedupes, so the configure-time load becomes a cache hit.
+    func collectionView(_ collectionView: UICollectionView, prefetchItemsAt indexPaths: [IndexPath]) {
+        for path in indexPaths where path.item < items.count {
+            let item = items[path.item]
+            Task { _ = await ImageLoader.shared.loadImage(from: item.bestPosterURL) }
         }
     }
 }

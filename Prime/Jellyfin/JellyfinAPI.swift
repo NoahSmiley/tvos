@@ -46,6 +46,7 @@ final class JellyfinAPI {
     func autoLogin() async {
         accessToken = nil
         userId = nil
+        librariesCache = nil
 
         let username = PrimeConfig.shared.jellyfinUsername
         let password = PrimeConfig.shared.jellyfinPassword
@@ -117,7 +118,7 @@ final class JellyfinAPI {
 
     // MARK: - Authenticate
 
-    func authenticate(username: String, password: String) async throws -> JellyfinUser {
+    private func authenticate(username: String, password: String) async throws -> JellyfinUser {
         guard let url = buildURL(path: "Users/AuthenticateByName") else {
             throw JellyfinError.notConfigured
         }
@@ -154,19 +155,18 @@ final class JellyfinAPI {
         return authResponse.user
     }
 
-    func logout() {
-        accessToken = nil
-        userId = nil
-        Keychain.remove(PrimeKeys.jellyfinToken)
-        UserDefaults.standard.removeObject(forKey: PrimeKeys.jellyfinUserId)
-    }
-
     // MARK: - Libraries
 
+    /// The library set is static for a signed-in session; Home re-derives the
+    /// same movie/tv ids on every load (and retry), so one fetch suffices.
+    private var librariesCache: [JellyfinLibrary]?
+
     func getLibraries() async throws -> [JellyfinLibrary] {
+        if let librariesCache { return librariesCache }
         guard let userId else { throw JellyfinError.notConfigured }
         let data = try await get(path: "Users/\(userId)/Views")
         let response = try decoder.decode(JellyfinLibraryResponse.self, from: data)
+        librariesCache = response.items
         return response.items
     }
 
@@ -176,7 +176,7 @@ final class JellyfinAPI {
         guard let userId else { throw JellyfinError.notConfigured }
         var params: [String: String] = [
             "Limit": "\(limit)",
-            "Fields": "Overview,Genres,Studios,People,MediaStreams,Chapters",
+            "Fields": "Overview,Genres,People,MediaStreams,Chapters",
             "EnableImageTypes": "Primary,Backdrop",
             "ImageTypeLimit": "1"
         ]
@@ -190,7 +190,7 @@ final class JellyfinAPI {
         guard let userId else { throw JellyfinError.notConfigured }
         let params: [String: String] = [
             "Limit": "\(limit)",
-            "Fields": "Overview,Genres,MediaStreams",
+            "Fields": "Overview,Genres,MediaStreams,Chapters",
             "EnableImageTypes": "Primary,Backdrop",
             "MediaTypes": "Video"
         ]
@@ -216,7 +216,7 @@ final class JellyfinAPI {
             "StartIndex": "\(startIndex)",
             "Limit": "\(limit)",
             "Recursive": "true",
-            "Fields": "Overview,Genres,Studios,People,MediaStreams,Chapters",
+            "Fields": "Overview,Genres,People,MediaStreams,Chapters",
             "EnableImageTypes": "Primary,Backdrop",
             "ImageTypeLimit": "1"
         ]
@@ -233,7 +233,7 @@ final class JellyfinAPI {
         guard let userId else { throw JellyfinError.notConfigured }
         let data = try await get(
             path: "Users/\(userId)/Items/\(id)",
-            queryItems: ["Fields": "Overview,Genres,Studios,People,MediaStreams,Chapters"]
+            queryItems: ["Fields": "Overview,Genres,People,MediaStreams,Chapters"]
         )
         return try decoder.decode(JellyfinItem.self, from: data)
     }
@@ -300,7 +300,7 @@ final class JellyfinAPI {
 
     /// HLS remux/transcode — adapts quality based on whether we're streaming over LAN.
     /// LAN: full 4K remux (no re-encoding). Remote: respects quality setting.
-    func getHLSRemuxURL(itemId: String) -> URL? {
+    private func getHLSRemuxURL(itemId: String) -> URL? {
         guard let token = accessToken, let base = streamBaseURL else { return nil }
 
         let isLocal = lanIsReachable
@@ -333,6 +333,10 @@ final class JellyfinAPI {
 
     /// Returns the best playback URL. LAN = full 4K remux. Remote = adaptive quality.
     func playbackURL(itemId: String) -> URL? {
+        // Refresh the LAN verdict opportunistically — this build uses the
+        // cached answer, the next one (and the foreground re-probe in
+        // AppDelegate) picks up a network change.
+        Task { await probeLanReachability() }
         return getHLSRemuxURL(itemId: itemId)
     }
 

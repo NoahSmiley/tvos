@@ -14,7 +14,6 @@ struct JellyfinItem: Codable, Hashable {
     let imageTags: [String: String]?
     let backdropImageTags: [String]?
     let genres: [String]?
-    let studios: [JellyfinNamedItem]?
     let people: [JellyfinPerson]?
     let mediaStreams: [JellyfinMediaStream]?
     let chapters: [JellyfinChapter]?
@@ -37,7 +36,6 @@ struct JellyfinItem: Codable, Hashable {
         case imageTags = "ImageTags"
         case backdropImageTags = "BackdropImageTags"
         case genres = "Genres"
-        case studios = "Studios"
         case people = "People"
         case mediaStreams = "MediaStreams"
         case chapters = "Chapters"
@@ -93,7 +91,9 @@ struct JellyfinItem: Codable, Hashable {
 
     var backdropImageURL: URL? {
         guard let tags = backdropImageTags, !tags.isEmpty else { return nil }
-        return JellyfinAPI.shared.imageURL(itemId: id, imageType: "Backdrop")
+        // Continue Watching thumbs render at 480pt = 960px on the 2x panel;
+        // the 600px default upscaled visibly soft.
+        return JellyfinAPI.shared.imageURL(itemId: id, imageType: "Backdrop", maxWidth: 960)
     }
 
     func hash(into hasher: inout Hasher) {

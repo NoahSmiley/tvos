@@ -1,30 +1,43 @@
 import UIKit
 
-/// Manages the local poster cache, matching Jellyfin items to alternate poster images
-/// stored at ~/Downloads/cache/18a31b5ccc30893c/[Title]/covers/
+/// Matches Jellyfin items to the bundled alternate-poster library
+/// (PosterCache/[Title]/covers/) and serves the user's selected cover.
+///
+/// Everything expensive is paid once: the directory walk happens off the
+/// launch path, folder matching (regex + fuzzy scan) is memoized per item —
+/// including misses — and decoded images live in an NSCache. The scroll path
+/// only ever touches `cachedPoster`, which is a single cache lookup.
 final class PosterCacheManager {
 
     static let shared = PosterCacheManager()
 
-    /// Base path for the poster cache on the Mac dev machine.
-    /// On tvOS this will be bundled or served — for now, load from bundle resource.
+    /// Poster library bundled into the app at PosterCache/.
     private let cacheBasePath: String
 
     /// itemId -> selected poster index (persisted)
     private var selections: [String: Int] = [:]
 
-    /// Normalized title -> covers path mapping (built once at init)
-    /// Includes both collection-level and individual movie entries
+    /// Normalized title -> covers path mapping (built once, off-main).
+    /// Includes both collection-level and individual movie entries.
     private var folderIndex: [String: String] = [:]
 
     /// covers path -> list of cover file paths
     private var coverFiles: [String: [String]] = [:]
 
+    /// item.id -> covers path; `.some(nil)` memoizes a known miss so the
+    /// fuzzy O(index) fallback never re-runs for the same title.
+    private var matchMemo: [String: String?] = [:]
+
+    /// Decoded custom posters, keyed by item.id.
+    private let imageCache = NSCache<NSString, UIImage>()
+
+    private let lock = NSLock()
+    private var indexBuilt = false
+
     private let defaults = UserDefaults.standard
     private let selectionsKey = PrimeKeys.posterSelections
 
     private init() {
-        // Look for poster cache bundled into the app
         if let bundlePath = Bundle.main.resourcePath {
             cacheBasePath = (bundlePath as NSString).appendingPathComponent("PosterCache")
         } else {
@@ -32,10 +45,59 @@ final class PosterCacheManager {
         }
 
         selections = defaults.dictionary(forKey: selectionsKey) as? [String: Int] ?? [:]
-        buildIndex()
+        imageCache.countLimit = 80
+
+        // The directory walk is filesystem I/O — keep it off the launch path.
+        // Until it finishes, readers just see misses and resolve async.
+        Task.detached(priority: .utility) { [weak self] in
+            self?.ensureIndex()
+        }
     }
 
-    private func buildIndex() {
+    // MARK: - Public API
+
+    /// Instant lookup for the scroll path: returns a custom poster only when
+    /// it is already decoded and cached. Never touches disk.
+    func cachedPoster(for item: JellyfinItem) -> UIImage? {
+        imageCache.object(forKey: item.id as NSString)
+    }
+
+    /// Resolves the custom poster off the main thread: folder match, file
+    /// read, and decode happen here, once per title, then land in the cache.
+    func resolvePoster(for item: JellyfinItem) async -> UIImage? {
+        await Task.detached(priority: .userInitiated) { [self] in
+            ensureIndex()
+
+            lock.lock()
+            let memoized = matchMemo[item.id]
+            let coversPath = memoized ?? matchFolderLocked(for: item)
+            if memoized == nil { matchMemo[item.id] = coversPath }
+            let paths = coversPath.flatMap { coverFiles[$0] } ?? []
+            let index = selections[item.id] ?? 0
+            lock.unlock()
+
+            guard !paths.isEmpty else { return nil }
+            let safePath = paths[index % paths.count]
+            guard let image = UIImage(contentsOfFile: safePath) else { return nil }
+            // Force-decode now; UIImage(contentsOfFile:) defers to first
+            // render on the main thread otherwise.
+            let decoded = image.preparingForDisplay() ?? image
+            imageCache.setObject(decoded, forKey: item.id as NSString)
+            return decoded
+        }.value
+    }
+
+    // MARK: - Index
+
+    private func ensureIndex() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !indexBuilt else { return }
+        indexBuilt = true
+        buildIndexLocked()
+    }
+
+    private func buildIndexLocked() {
         let fm = FileManager.default
         guard fm.fileExists(atPath: cacheBasePath) else {
             Log.debug(.image, "Poster cache not found")
@@ -48,7 +110,7 @@ final class PosterCacheManager {
             let folderPath = (cacheBasePath as NSString).appendingPathComponent(folder)
 
             // Index the top-level folder's own covers (collection poster)
-            indexCovers(at: folderPath, name: folder)
+            indexCoversLocked(at: folderPath, name: folder)
 
             // Scan for sub-folders (individual movies inside a collection)
             guard let subFolders = try? fm.contentsOfDirectory(atPath: folderPath) else { continue }
@@ -57,14 +119,14 @@ final class PosterCacheManager {
                 let subPath = (folderPath as NSString).appendingPathComponent(sub)
                 var isDir: ObjCBool = false
                 guard fm.fileExists(atPath: subPath, isDirectory: &isDir), isDir.boolValue else { continue }
-                indexCovers(at: subPath, name: sub)
+                indexCoversLocked(at: subPath, name: sub)
             }
         }
 
         Log.debug(.image, "Indexed \(coverFiles.count) titles with custom posters")
     }
 
-    private func indexCovers(at folderPath: String, name: String) {
+    private func indexCoversLocked(at folderPath: String, name: String) {
         let coversPath = (folderPath as NSString).appendingPathComponent("covers")
         let fm = FileManager.default
 
@@ -86,77 +148,9 @@ final class PosterCacheManager {
         folderIndex[normalized] = coversPath
     }
 
-    // MARK: - Public API
+    // MARK: - Matching (call with lock held)
 
-    /// Returns alternate poster images for a Jellyfin item, or nil if none exist
-    func posterPaths(for item: JellyfinItem) -> [String]? {
-        guard let coversPath = matchFolder(for: item) else { return nil }
-        return coverFiles[coversPath]
-    }
-
-    /// Returns the currently selected custom poster image for an item, or nil
-    func selectedPoster(for item: JellyfinItem) -> UIImage? {
-        guard let paths = posterPaths(for: item), !paths.isEmpty else { return nil }
-        let index = selections[item.id] ?? 0
-        let safePath = paths[index % paths.count]
-        return UIImage(contentsOfFile: safePath)
-    }
-
-    /// Returns the selected poster index for an item
-    func selectedIndex(for itemId: String) -> Int? {
-        return selections[itemId]
-    }
-
-    /// Cycles to the next poster and returns it
-    func cycleToNext(for item: JellyfinItem) -> UIImage? {
-        guard let paths = posterPaths(for: item), paths.count > 1 else { return nil }
-        let current = selections[item.id] ?? 0
-        let next = (current + 1) % paths.count
-        selections[item.id] = next
-        defaults.set(selections, forKey: selectionsKey)
-        return UIImage(contentsOfFile: paths[next])
-    }
-
-    /// Selects a specific poster index
-    func selectPoster(at index: Int, for item: JellyfinItem) {
-        selections[item.id] = index
-        defaults.set(selections, forKey: selectionsKey)
-    }
-
-    /// Clears custom poster selection (reverts to Jellyfin poster)
-    func clearSelection(for item: JellyfinItem) {
-        selections.removeValue(forKey: item.id)
-        defaults.set(selections, forKey: selectionsKey)
-    }
-
-    /// Returns true if this item has custom posters available
-    func hasCustomPosters(for item: JellyfinItem) -> Bool {
-        return matchFolder(for: item) != nil
-    }
-
-    /// Returns the count of available posters for an item
-    func posterCount(for item: JellyfinItem) -> Int {
-        return posterPaths(for: item)?.count ?? 0
-    }
-
-    /// Loads all poster thumbnails for the picker
-    func loadPosterThumbnails(for item: JellyfinItem) -> [UIImage] {
-        guard let paths = posterPaths(for: item) else { return [] }
-        return paths.compactMap { path in
-            guard let image = UIImage(contentsOfFile: path) else { return nil }
-            // Downscale for picker thumbnails
-            let targetSize = CGSize(width: 200, height: 300)
-            UIGraphicsBeginImageContextWithOptions(targetSize, false, 1.0)
-            image.draw(in: CGRect(origin: .zero, size: targetSize))
-            let thumb = UIGraphicsGetImageFromCurrentImageContext()
-            UIGraphicsEndImageContext()
-            return thumb
-        }
-    }
-
-    // MARK: - Matching
-
-    private func matchFolder(for item: JellyfinItem) -> String? {
+    private func matchFolderLocked(for item: JellyfinItem) -> String? {
         let name = item.name
         let isCollection = item.type == "BoxSet"
         let normalized = Self.normalize(name)

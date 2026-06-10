@@ -29,4 +29,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         self.window = window
         return true
     }
+
+    /// The network most plausibly changed while the app was suspended (took
+    /// the Apple TV to another house, server moved, VPN toggled). Re-verify
+    /// the LAN route now so the next playback doesn't target a dead host.
+    func applicationDidBecomeActive(_ application: UIApplication) {
+        Task { await JellyfinAPI.shared.probeLanReachability(force: true) }
+    }
 }

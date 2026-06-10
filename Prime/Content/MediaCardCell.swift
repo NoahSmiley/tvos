@@ -185,20 +185,25 @@ final class MediaCardCell: UICollectionViewCell {
         loadTask?.cancel()
         posterImageView.image = nil
 
-        // Check for custom poster first
-        if let customPoster = PosterCacheManager.shared.selectedPoster(for: item) {
+        // Custom poster (bundled poster library): a cache hit is instant;
+        // anything else resolves off-main below, alongside the network path.
+        if let customPoster = PosterCacheManager.shared.cachedPoster(for: item) {
             posterImageView.image = customPoster
             return
         }
 
         loadTask = Task { [weak self] in
             let start = CACurrentMediaTime()
-            let image = await ImageLoader.shared.loadImage(from: item.bestPosterURL)
+            var image = await PosterCacheManager.shared.resolvePoster(for: item)
+            if image == nil {
+                image = await ImageLoader.shared.loadImage(from: item.bestPosterURL)
+            }
             guard let self, !Task.isCancelled else { return }
             self.posterImageView.setImage(image, loadedIn: CACurrentMediaTime() - start)
             guard let image else { return }
-            // The pixel walk decodes the bitmap — keep it off the main actor.
-            let color = await Task.detached(priority: .utility) { image.dominantColor }.value
+            // Memoized per artwork — the pixel walk runs once, off-main.
+            let colorKey = item.bestPosterURL?.absoluteString ?? "custom-\(item.id)"
+            let color = await ImageLoader.cachedDominantColor(for: image, key: colorKey)
             guard !Task.isCancelled else { return }
             self.ambientColor = color
             // If we became focused before the image finished, push the ambient
@@ -220,9 +225,6 @@ final class MediaCardCell: UICollectionViewCell {
 
     /// Dominant poster color, surfaced for the app's ambient-background bleed.
     private(set) var ambientColor: UIColor?
-
-    /// The artwork view the detail-page zoom transition launches from.
-    var zoomSourceView: UIView { posterContainer }
 
     override func prepareForReuse() {
         super.prepareForReuse()
@@ -257,25 +259,6 @@ final class MediaCardCell: UICollectionViewCell {
                        options: [.allowUserInteraction]) {
             self.crownBadge.transform = .identity
         }
-    }
-
-    private func showPosterPicker(for item: JellyfinItem) {
-        guard let viewController = findViewController() else { return }
-
-        let picker = PosterPickerViewController(item: item)
-        picker.onPosterSelected = { [weak self] in
-            self?.configure(with: item)
-        }
-        viewController.present(picker, animated: true)
-    }
-
-    private func findViewController() -> UIViewController? {
-        var responder: UIResponder? = self
-        while let next = responder?.next {
-            if let vc = next as? UIViewController { return vc }
-            responder = next
-        }
-        return nil
     }
 
     // MARK: - Focus
@@ -333,6 +316,3 @@ final class PaddedLabel: UILabel {
                       height: base.height + textInsets.top + textInsets.bottom)
     }
 }
-
-// MARK: - Poster Picker VC
-
