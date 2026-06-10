@@ -9,11 +9,19 @@ final class SettingsViewController: UIViewController {
     private var qualityValueLabel: UILabel?
     private weak var soundButton: UIButton?
 
+    private var accountInfo: XtreamAPI.AccountInfo?
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
         setupLayout()
         buildRows()
+
+        Task { [weak self] in
+            guard let info = await XtreamAPI.shared.fetchAccountInfo() else { return }
+            self?.accountInfo = info
+            self?.buildRows()
+        }
     }
 
     private func setupLayout() {
@@ -132,6 +140,17 @@ final class SettingsViewController: UIViewController {
                    value: PrimeConfig.shared.isXtreamConfigured ? "Active" : "Inactive",
                    color: PrimeConfig.shared.isXtreamConfigured ? AppTheme.statusOk : AppTheme.error,
                    to: infoStack)
+        if let info = accountInfo {
+            if let expires = info.expires {
+                let f = DateFormatter()
+                f.dateStyle = .medium
+                addInfoRow("Expires", value: f.string(from: expires), to: infoStack)
+            }
+            if let max = info.maxConnections {
+                addInfoRow("Connections", value: "\(info.activeConnections ?? 0) of \(max) in use",
+                           to: infoStack)
+            }
+        }
 
         addSpacer(to: infoStack)
 

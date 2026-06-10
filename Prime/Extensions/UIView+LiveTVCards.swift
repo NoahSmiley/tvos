@@ -4,7 +4,7 @@ extension UIView {
     /// Recursively pushes an EPG snapshot into every `LiveTVCard` in this subtree.
     /// Returns the number of cards updated.
     @discardableResult
-    func updateLiveTVCards(epg: [Int: XtreamEPGEntry]) -> Int {
+    func updateLiveTVCards(epg: [Int: LiveProgram]) -> Int {
         var count = 0
         if let card = self as? LiveTVCard {
             card.updateEPG(from: epg)

@@ -23,6 +23,7 @@ enum PrimeKeys {
     static let posterSelections  = "prime.posterSelections"
     static let recentChannels    = "prime.recentChannels"
     static let recentChannelData = "prime.recentChannelData"
+    static let favoriteChannelData = "prime.favoriteChannelData"
     static let backgroundTheme   = "prime.backgroundTheme"
 
     // The crown — one favorite movie, one favorite show
@@ -84,6 +85,44 @@ enum FavoritePicks {
 
 extension Notification.Name {
     static let favoritePickChanged = Notification.Name("me.athion.prime.favoritePickChanged")
+    static let liveFavoritesChanged = Notification.Name("me.athion.prime.liveFavoritesChanged")
+}
+
+// MARK: - My Channels (live TV favorites)
+
+/// Favorite channels, stored as full snapshots (name/id/icon/archive flags)
+/// so the My Channels shelf renders without a catalog fetch — the same
+/// pattern as RecentChannels. Order = order favorited, newest last.
+enum LiveFavorites {
+
+    static func load() -> [XtreamStream] {
+        guard let data = UserDefaults.standard.data(forKey: PrimeKeys.favoriteChannelData),
+              let streams = try? JSONDecoder().decode([XtreamStream].self, from: data) else { return [] }
+        return streams
+    }
+
+    static func isFavorite(_ streamId: Int) -> Bool {
+        load().contains { $0.streamId == streamId }
+    }
+
+    /// Adds or removes; returns the new state.
+    @discardableResult
+    static func toggle(_ stream: XtreamStream) -> Bool {
+        var streams = load()
+        let nowFavorite: Bool
+        if let idx = streams.firstIndex(where: { $0.streamId == stream.streamId }) {
+            streams.remove(at: idx)
+            nowFavorite = false
+        } else {
+            streams.append(stream)
+            nowFavorite = true
+        }
+        if let data = try? JSONEncoder().encode(streams) {
+            UserDefaults.standard.set(data, forKey: PrimeKeys.favoriteChannelData)
+        }
+        NotificationCenter.default.post(name: .liveFavoritesChanged, object: nil)
+        return nowFavorite
+    }
 }
 
 

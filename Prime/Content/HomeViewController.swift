@@ -507,10 +507,18 @@ extension HomeViewController {
         wrapper.addRowFocusGuide(over: scroll, preferring: [scroll])
         wrapper.isHidden = false
 
-        await XtreamAPI.shared.fetchCurrentPrograms(
-            streamIds: recentStreams.map(\.streamId)
-        ) { [weak self] epg in
-            self?.liveTVWrapper?.updateLiveTVCards(epg: epg)
+        // Program data comes from the shared guide store (one xmltv fetch,
+        // reused by the Live TV page).
+        EPGStore.shared.register(streams: Array(recentStreams.prefix(10)))
+        await EPGStore.shared.ensureFresh()
+        var epg: [Int: LiveProgram] = [:]
+        for stream in recentStreams.prefix(10) {
+            if let program = EPGStore.shared.current(forStream: stream.streamId) {
+                epg[stream.streamId] = program
+            }
+        }
+        if !epg.isEmpty {
+            liveTVWrapper?.updateLiveTVCards(epg: epg)
         }
     }
 

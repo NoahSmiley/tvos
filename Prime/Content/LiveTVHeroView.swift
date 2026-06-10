@@ -48,14 +48,22 @@ final class LiveTVHeroView: UIView {
     private let progressFill = UIView()
     private var progressWidth: NSLayoutConstraint?
     private let watchButton = FocusableButton()
+    private let startOverButton = FocusableButton()
+    private let buttonRow = UIStackView()
+    private let nextLabel = UILabel()
 
     /// Plays the billboard's channel. Also what makes the hero focusable —
     /// without a focusable element here, upward navigation dead-ended at the
     /// first shelf and the page could never scroll back to the top.
     var onWatch: ((Int) -> Void)?
+    /// Catch-up: restart the current program from its beginning (archive
+    /// channels only) — the Sky "watch from start" move.
+    var onStartOver: ((Int, LiveProgram) -> Void)?
 
     private(set) var currentStreamId: Int = -1
-    private var currentProgram: XtreamEPGEntry?
+    private var currentProgram: LiveProgram?
+    private var currentNext: LiveProgram?
+    private var currentHasArchive = false
     private var previewTask: Task<Void, Never>?
     private var player: AVPlayer?
     private var statusObserver: NSKeyValueObservation?
@@ -150,8 +158,21 @@ final class LiveTVHeroView: UIView {
 
         watchButton.style(title: "Watch", icon: "play.fill", isPrimary: true)
         watchButton.addTarget(self, action: #selector(watchTapped), for: .primaryActionTriggered)
-        watchButton.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(watchButton)
+
+        startOverButton.style(title: "Start Over", icon: "gobackward", isPrimary: false)
+        startOverButton.addTarget(self, action: #selector(startOverTapped), for: .primaryActionTriggered)
+        startOverButton.isHidden = true
+
+        buttonRow.axis = .horizontal
+        buttonRow.spacing = 16
+        buttonRow.addArrangedSubview(watchButton)
+        buttonRow.addArrangedSubview(startOverButton)
+        buttonRow.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(buttonRow)
+
+        // "Next: The First 48 · 9:00pm" — the other half of broadcast TV.
+        nextLabel.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(nextLabel)
 
         let lead = Layout.screenPadding
 
@@ -185,19 +206,23 @@ final class LiveTVHeroView: UIView {
             progressTrack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: lead),
             progressTrack.widthAnchor.constraint(equalToConstant: 360),
             progressTrack.heightAnchor.constraint(equalToConstant: 3),
-            progressTrack.bottomAnchor.constraint(equalTo: watchButton.topAnchor, constant: -26),
+            progressTrack.bottomAnchor.constraint(equalTo: buttonRow.topAnchor, constant: -26),
 
             progressFill.topAnchor.constraint(equalTo: progressTrack.topAnchor),
             progressFill.leadingAnchor.constraint(equalTo: progressTrack.leadingAnchor),
             progressFill.bottomAnchor.constraint(equalTo: progressTrack.bottomAnchor),
             pw,
 
-            watchButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: lead),
-            watchButton.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -34)
+            buttonRow.leadingAnchor.constraint(equalTo: leadingAnchor, constant: lead),
+            buttonRow.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -34),
+
+            nextLabel.leadingAnchor.constraint(equalTo: buttonRow.trailingAnchor, constant: 28),
+            nextLabel.centerYAnchor.constraint(equalTo: buttonRow.centerYAnchor),
+            nextLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -Layout.trailingPadding)
         ])
 
         // Reachable from any horizontal position in the shelf below.
-        addRowFocusGuide(over: watchButton, preferring: [watchButton])
+        addRowFocusGuide(over: buttonRow, preferring: [watchButton])
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -205,6 +230,11 @@ final class LiveTVHeroView: UIView {
     @objc private func watchTapped() {
         guard currentStreamId != -1 else { return }
         onWatch?(currentStreamId)
+    }
+
+    @objc private func startOverTapped() {
+        guard currentStreamId != -1, let program = currentProgram else { return }
+        onStartOver?(currentStreamId, program)
     }
 
     override func layoutSubviews() {
@@ -220,19 +250,12 @@ final class LiveTVHeroView: UIView {
     // MARK: - Content
 
     func update(stream: XtreamStream, cleanName: String,
-                program: XtreamEPGEntry?, fallbackIcon: URL?) {
+                now: LiveProgram?, next: LiveProgram?, fallbackIcon: URL?) {
         let changed = stream.streamId != currentStreamId
         currentStreamId = stream.streamId
-        currentProgram = program
+        currentHasArchive = stream.hasArchive
         currentCleanName = cleanName
-
-        titleLabel.text = program?.decodedTitle ?? cleanName
-        metaLabel.attributedText = Self.metaText(channel: cleanName, program: program)
-        // Some providers send the title again as the description — that's
-        // not a synopsis, drop it.
-        let desc = program?.decodedDescription
-        descLabel.text = (desc == program?.decodedTitle) ? nil : desc
-        refreshProgress()
+        applyPrograms(now: now, next: next)
 
         guard changed else { return }
         loadLogo(stream: stream, fallbackIcon: fallbackIcon)
@@ -241,28 +264,37 @@ final class LiveTVHeroView: UIView {
         schedulePreview(streamId: stream.streamId)
     }
 
-    /// EPG arriving for the channel currently on the billboard.
-    func updateProgram(_ program: XtreamEPGEntry) {
-        currentProgram = program
-        titleLabel.text = program.decodedTitle
-        metaLabel.attributedText = Self.metaText(channel: currentCleanName, program: program)
-        let desc = program.decodedDescription
-        descLabel.text = (desc == program.decodedTitle) ? nil : desc
+    /// Guide data arriving for the channel currently on the billboard.
+    func updatePrograms(now: LiveProgram?, next: LiveProgram?) {
+        applyPrograms(now: now, next: next)
+    }
+
+    private func applyPrograms(now: LiveProgram?, next: LiveProgram?) {
+        currentProgram = now
+        currentNext = next
+
+        titleLabel.text = now?.title ?? currentCleanName
+        metaLabel.attributedText = Self.metaText(channel: currentCleanName, program: now)
+        // Some providers send the title again as the description — that's
+        // not a synopsis, drop it.
+        let desc = now?.desc
+        descLabel.text = (desc == now?.title) ? nil : desc
+        nextLabel.attributedText = Self.nextText(next)
+        // Start Over needs both the archive right and a known start time.
+        startOverButton.isHidden = !(currentHasArchive && now != nil)
         refreshProgress()
     }
 
     private var currentCleanName: String = ""
 
-    private static func metaText(channel: String, program: XtreamEPGEntry?) -> NSAttributedString {
+    private static func metaText(channel: String, program: LiveProgram?) -> NSAttributedString {
         // With no program data the title IS the channel name — repeating it
         // here read as a glitch. The meta line then just says LIVE.
         var parts: [String] = []
-        if let program,
-           let start = XtreamAPI.epgDateFormatter.date(from: program.start),
-           let end = XtreamAPI.epgDateFormatter.date(from: program.end) {
+        if let program {
             parts.append(channel.uppercased())
             let f = XtreamAPI.epgDisplayFormatter
-            parts.append("\(f.string(from: start)) – \(f.string(from: end))".uppercased())
+            parts.append("\(f.string(from: program.start)) – \(f.string(from: program.end))".uppercased())
             if let mins = program.minutesRemaining { parts.append("\(mins)M LEFT") }
         } else {
             parts.append("LIVE")
@@ -285,16 +317,28 @@ final class LiveTVHeroView: UIView {
         return result
     }
 
+    private static func nextText(_ next: LiveProgram?) -> NSAttributedString? {
+        guard let next else { return nil }
+        let result = NSMutableAttributedString(string: "NEXT  ", attributes: [
+            .foregroundColor: UIColor(white: 1, alpha: 0.4),
+            .font: AppTheme.font(16, weight: .bold),
+            .kern: 2.0
+        ])
+        result.append(NSAttributedString(
+            string: "\(next.title) · \(XtreamAPI.epgDisplayFormatter.string(from: next.start))",
+            attributes: [
+                .foregroundColor: UIColor(white: 0.65, alpha: 1),
+                .font: AppTheme.font(19, weight: .medium)
+            ]))
+        return result
+    }
+
     private func refreshProgress() {
-        guard let program = currentProgram,
-              let start = XtreamAPI.epgDateFormatter.date(from: program.start),
-              let end = XtreamAPI.epgDateFormatter.date(from: program.end),
-              end > start else {
+        guard let program = currentProgram else {
             progressTrack.isHidden = true
             return
         }
-        let fraction = min(max(Date().timeIntervalSince(start) / end.timeIntervalSince(start), 0), 1)
-        progressWidth?.constant = 360 * fraction
+        progressWidth?.constant = 360 * program.progress
         progressTrack.isHidden = false
     }
 
@@ -463,11 +507,8 @@ final class LiveTVHeroView: UIView {
             // Keep "32m left" and the elapsed bar honest while the page sits.
             tickTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
                 guard let self else { return }
-                self.refreshProgress()
-                if let program = self.currentProgram, let mins = program.minutesRemaining, mins >= 0 {
-                    // Meta line re-renders with the fresh remaining time.
-                    self.updateProgram(program)
-                }
+                // Re-render remaining time and the elapsed bar.
+                self.applyPrograms(now: self.currentProgram, next: self.currentNext)
             }
         }
     }

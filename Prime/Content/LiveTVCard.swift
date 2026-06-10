@@ -167,34 +167,21 @@ final class LiveTVCard: UIButton {
     /// Uses the shared static formatters — this runs for every card on every
     /// EPG batch, and DateFormatter construction is expensive.
 
-    /// Called by the VC after batch EPG load completes
-    func updateEPG(from cache: [Int: XtreamEPGEntry]) {
+    /// Called by the VC after guide data loads.
+    func updateEPG(from cache: [Int: LiveProgram]) {
         guard let program = cache[streamId] else { return }
 
-        // Show the program name as the hero title
-        programTitleLabel.text = program.decodedTitle
+        programTitleLabel.text = program.title
         channelNameLabel.isHidden = false
 
-        // Build info line
-        var infoParts: [String] = []
-        if let startDate = XtreamAPI.epgDateFormatter.date(from: program.start) {
-            infoParts.append(XtreamAPI.epgDisplayFormatter.string(from: startDate))
-        }
+        var infoParts: [String] = [XtreamAPI.epgDisplayFormatter.string(from: program.start)]
         if let mins = program.minutesRemaining {
             infoParts.append("\(mins)m left")
         }
         programInfoLabel.text = infoParts.joined(separator: " | ")
 
-        // Elapsed bar along the card's bottom edge.
-        if let startDate = XtreamAPI.epgDateFormatter.date(from: program.start),
-           let endDate = XtreamAPI.epgDateFormatter.date(from: program.end),
-           endDate > startDate {
-            let elapsed = Date().timeIntervalSince(startDate)
-            let total = endDate.timeIntervalSince(startDate)
-            let fraction = min(max(elapsed / total, 0), 1)
-            progressWidthConstraint?.constant = 280 * fraction
-            progressTrack.isHidden = false
-        }
+        progressWidthConstraint?.constant = 280 * CGFloat(program.progress)
+        progressTrack.isHidden = false
     }
 
     override func layoutSubviews() {

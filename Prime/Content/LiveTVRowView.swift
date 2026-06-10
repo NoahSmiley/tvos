@@ -8,7 +8,9 @@ final class LiveTVRowView: UIView {
 
     var onSelect: ((XtreamStream) -> Void)?
     /// Fired as focus lands on a card — drives the "On Now" billboard.
-    var onFocusStream: ((XtreamStream, String, XtreamEPGEntry?) -> Void)?
+    var onFocusStream: ((XtreamStream, String, LiveProgram?) -> Void)?
+    /// Long-press on a card: Watch Live / Start Over / My Channels menu.
+    var onLongPress: ((XtreamStream) -> Void)?
 
     private let titleLabel = UILabel()
     private let collectionView: UICollectionView
@@ -17,7 +19,7 @@ final class LiveTVRowView: UIView {
     private var fallbackIcons: [Int: URL] = [:]
     /// Program data for this row's streams — applied to visible cells when
     /// it arrives, and to recycled cells at configure time.
-    private var epg: [Int: XtreamEPGEntry] = [:]
+    private var epg: [Int: LiveProgram] = [:]
     private var streamIds = Set<Int>()
 
     init(title: String) {
@@ -62,9 +64,21 @@ final class LiveTVRowView: UIView {
 
         // Reachable by vertical moves from any horizontal position.
         addRowFocusGuide(over: collectionView, preferring: [collectionView])
+
+        let longPress = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
+        longPress.minimumPressDuration = 0.5
+        collectionView.addGestureRecognizer(longPress)
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
+        guard gesture.state == .began else { return }
+        // The focused cell is the long-press target on tvOS.
+        guard let cell = collectionView.visibleCells.first(where: { $0.isFocused }) as? LiveTVChannelCell,
+              let entry = entries.first(where: { $0.stream.streamId == cell.streamId }) else { return }
+        onLongPress?(entry.stream)
+    }
 
     /// Replaces the row's channels. Clean names are computed once here, not
     /// per cell dequeue.
@@ -77,7 +91,7 @@ final class LiveTVRowView: UIView {
 
     /// Merge arriving program data; update any visible cells it names.
     /// Off-screen cells pick it up from `epg` when they're configured.
-    func applyEPG(_ delta: [Int: XtreamEPGEntry]) {
+    func applyEPG(_ delta: [Int: LiveProgram]) {
         var touched = false
         for (id, entry) in delta where streamIds.contains(id) {
             epg[id] = entry

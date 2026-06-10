@@ -23,6 +23,9 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
     private var surfTimer: Timer?
     private var isSurfVisible = false
     private var currentChannelIndex: Int
+    /// Where you were before the last switch — play/pause snaps back to it
+    /// (the Sky "last channel" button / Channels double-press pattern).
+    private var lastChannelIndex: Int?
 
     var onChannelChanged: ((XtreamStream) -> Void)?
 
@@ -53,11 +56,19 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
     }
 
     /// Consume the Menu press so it dismisses the player instead of bubbling
-    /// up to RootViewController and changing tabs underneath us.
+    /// up to RootViewController and changing tabs underneath us. Play/Pause
+    /// toggles back to the previous channel — live IPTV has no pause buffer,
+    /// so the button earns its keep as last-channel recall.
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        for press in presses where press.type == .menu {
-            dismiss(animated: true)
-            return
+        for press in presses {
+            if press.type == .menu {
+                dismiss(animated: true)
+                return
+            }
+            if press.type == .playPause, let last = lastChannelIndex {
+                switchToChannel(at: last)
+                return
+            }
         }
         super.pressesBegan(presses, with: event)
     }
@@ -99,22 +110,34 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
         nowPlayingInfoLabel.text = "Loading..."
 
         epgTask?.cancel()
-        epgTask = Task { [weak self] in
-            let program = await XtreamAPI.shared.getCurrentProgram(streamId: stream.streamId)
-            // Re-check both cancellation and that we're still on this channel
-            // — rapid surfing must not let channel A's program land on B.
-            guard let self, !Task.isCancelled,
-                  self.currentStream.streamId == stream.streamId else { return }
-            if let program {
-                var text = program.decodedTitle
-                if let mins = program.minutesRemaining {
-                    text += " · \(mins)m left"
+        if let program = EPGStore.shared.current(forStream: stream.streamId) {
+            // Guide store answers instantly — no per-zap network.
+            applyNowPlaying(program)
+        } else {
+            epgTask = Task { [weak self] in
+                let entry = await XtreamAPI.shared.getCurrentProgram(streamId: stream.streamId)
+                // Re-check both cancellation and that we're still on this
+                // channel — rapid surfing must not cross-label channels.
+                guard let self, !Task.isCancelled,
+                      self.currentStream.streamId == stream.streamId else { return }
+                if let entry {
+                    EPGStore.shared.mergeFallback(streamId: stream.streamId, entries: [entry])
                 }
-                self.nowPlayingInfoLabel.text = text
-            } else {
-                self.nowPlayingInfoLabel.text = "Live"
+                if let program = EPGStore.shared.current(forStream: stream.streamId) {
+                    self.applyNowPlaying(program)
+                } else {
+                    self.nowPlayingInfoLabel.text = "Live"
+                }
             }
         }
+    }
+
+    private func applyNowPlaying(_ program: LiveProgram) {
+        var text = program.title
+        if let mins = program.minutesRemaining {
+            text += " · \(mins)m left"
+        }
+        nowPlayingInfoLabel.text = text
     }
 
     // MARK: - Surf Overlay
@@ -186,6 +209,7 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
         for i in range {
             let ch = channels[i]
             let card = SurfChannelCard(stream: ch, name: cleanName(ch), isCurrent: i == currentChannelIndex)
+            card.setProgram(EPGStore.shared.current(forStream: ch.streamId))
             card.onSelect = { [weak self] in
                 self?.switchToChannel(at: i)
             }
@@ -194,7 +218,8 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
     }
 
     private func switchToChannel(at index: Int) {
-        guard index >= 0, index < channels.count else { return }
+        guard index >= 0, index < channels.count, index != currentChannelIndex else { return }
+        lastChannelIndex = currentChannelIndex
         currentChannelIndex = index
         let stream = channels[index]
         loadStream(stream)

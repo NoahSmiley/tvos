@@ -145,12 +145,18 @@ final class LiveTVChannelCell: UICollectionViewCell {
     // MARK: - Configure
 
     func configure(stream: XtreamStream, cleanName: String,
-                   fallbackIconURL: URL?, program: XtreamEPGEntry?) {
+                   fallbackIconURL: URL?, program: LiveProgram?) {
         streamId = stream.streamId
 
-        channelNameLabel.attributedText = NSAttributedString(
-            string: cleanName.uppercased(),
-            attributes: [.kern: 1.4])
+        // The little clock marks catch-up: this channel can Start Over.
+        let nameText = NSMutableAttributedString(
+            string: cleanName.uppercased(), attributes: [.kern: 1.4])
+        if stream.hasArchive {
+            nameText.append(NSAttributedString(string: "  ⏱", attributes: [
+                .font: AppTheme.font(12), .foregroundColor: UIColor(white: 0.45, alpha: 1)
+            ]))
+        }
+        channelNameLabel.attributedText = nameText
         if let program {
             applyProgram(program)
         } else {
@@ -221,30 +227,20 @@ final class LiveTVChannelCell: UICollectionViewCell {
         }
     }
 
-    /// EPG arriving after the cell is onscreen.
-    func applyProgram(_ program: XtreamEPGEntry) {
-        programTitleLabel.text = program.decodedTitle
+    /// Guide data arriving after the cell is onscreen.
+    func applyProgram(_ program: LiveProgram) {
+        programTitleLabel.text = program.title
         channelNameLabel.isHidden = false
 
-        var infoParts: [String] = []
-        if let startDate = XtreamAPI.epgDateFormatter.date(from: program.start) {
-            infoParts.append(XtreamAPI.epgDisplayFormatter.string(from: startDate))
-        }
+        var infoParts: [String] = [XtreamAPI.epgDisplayFormatter.string(from: program.start)]
         if let mins = program.minutesRemaining {
             infoParts.append("\(mins)m left")
         }
         programInfoLabel.text = infoParts.joined(separator: " | ")
 
-        if let startDate = XtreamAPI.epgDateFormatter.date(from: program.start),
-           let endDate = XtreamAPI.epgDateFormatter.date(from: program.end),
-           endDate > startDate {
-            let elapsed = Date().timeIntervalSince(startDate)
-            let total = endDate.timeIntervalSince(startDate)
-            let fraction = min(max(elapsed / total, 0), 1)
-            progressFraction = fraction
-            progressWidthConstraint?.constant = contentView.bounds.width * fraction
-            progressTrack.isHidden = false
-        }
+        progressFraction = CGFloat(program.progress)
+        progressWidthConstraint?.constant = contentView.bounds.width * progressFraction
+        progressTrack.isHidden = false
     }
 
     private var progressFraction: CGFloat = 0

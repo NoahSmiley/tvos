@@ -248,6 +248,83 @@ final class XtreamAPI {
         components?.path = "/live/\(username)/\(password)/\(streamId).m3u8"
         return components?.url
     }
+
+    // MARK: - XMLTV (whole-guide dump)
+
+    func xmltvURL(prevDays: Int = 1, nextDays: Int = 2) -> URL? {
+        var components = URLComponents(string: baseURL)
+        components?.path = "/xmltv.php"
+        components?.queryItems = [
+            URLQueryItem(name: "username", value: username),
+            URLQueryItem(name: "password", value: password),
+            URLQueryItem(name: "prev_days", value: "\(prevDays)"),
+            URLQueryItem(name: "next_days", value: "\(nextDays)")
+        ]
+        return components?.url
+    }
+
+    // MARK: - Account handshake
+
+    struct AccountInfo {
+        let status: String?
+        let expires: Date?
+        let activeConnections: Int?
+        let maxConnections: Int?
+        let serverTimeZone: TimeZone?
+    }
+
+    /// Provider timezone, learned from the handshake — timeshift start times
+    /// are interpreted in the SERVER's clock, not the viewer's. UTC until known.
+    private(set) var serverTimeZone: TimeZone = TimeZone(identifier: "UTC") ?? .current
+
+    /// Bare player_api call (no action): account status + server info.
+    func fetchAccountInfo() async -> AccountInfo? {
+        guard let url = apiURL() else { return nil }
+        do {
+            let (data, _) = try await session.data(from: url)
+            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+            let user = root["user_info"] as? [String: Any]
+            let server = root["server_info"] as? [String: Any]
+
+            func lenientInt(_ value: Any?) -> Int? {
+                if let i = value as? Int { return i }
+                if let s = value as? String { return Int(s) }
+                return nil
+            }
+
+            var expires: Date?
+            if let ts = lenientInt(user?["exp_date"]) { expires = Date(timeIntervalSince1970: TimeInterval(ts)) }
+            var tz: TimeZone?
+            if let name = server?["timezone"] as? String { tz = TimeZone(identifier: name) }
+            if let tz { serverTimeZone = tz }
+
+            return AccountInfo(
+                status: user?["status"] as? String,
+                expires: expires,
+                activeConnections: lenientInt(user?["active_cons"]),
+                maxConnections: lenientInt(user?["max_connections"]),
+                serverTimeZone: tz
+            )
+        } catch {
+            Log.error(.xtream, "account info failed: \(error)")
+            return nil
+        }
+    }
+
+    // MARK: - Catch-up / timeshift
+
+    /// Plays an archived program: /timeshift/{u}/{p}/{minutes}/{start}/{id}.m3u8
+    /// with `start` formatted as yyyy-MM-dd:HH-mm in the PROVIDER's timezone.
+    func timeshiftURL(streamId: Int, start: Date, durationMinutes: Int) -> URL? {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd:HH-mm"
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = serverTimeZone
+        let startString = f.string(from: start)
+        var components = URLComponents(string: baseURL)
+        components?.path = "/timeshift/\(username)/\(password)/\(durationMinutes)/\(startString)/\(streamId).m3u8"
+        return components?.url
+    }
 }
 
 // MARK: - Recent Channels

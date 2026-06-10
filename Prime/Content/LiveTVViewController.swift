@@ -26,15 +26,17 @@ final class LiveTVViewController: UIViewController {
     private var skeletonView: UIView?
     private var searchQuery = ""
 
-    /// streamId -> current program, merged from EPG batch deltas. Survives
-    /// rebuilds; rows re-apply it so program titles never vanish.
-    private var epgCache: [Int: XtreamEPGEntry] = [:]
+    /// streamId -> current program. Filled from EPGStore (one xmltv fetch);
+    /// survives rebuilds so program titles never vanish.
+    private var epgCache: [Int: LiveProgram] = [:]
     private var epgLoadTask: Task<Void, Never>?
 
     /// The channel shelves. Cell reuse inside each row keeps only visible
     /// cards alive; rows themselves persist across search/recents updates.
+    private var favoritesRow: LiveTVRowView?
     private var recentsRow: LiveTVRowView?
     private var sectionRows: [LiveTVRowView] = []
+    private var favoritesObserver: NSObjectProtocol?
 
     /// "On Now" billboard reflecting the focused channel — editorial text
     /// instantly, muted live preview after focus settles.
@@ -59,6 +61,9 @@ final class LiveTVViewController: UIViewController {
         if let stillObserver {
             NotificationCenter.default.removeObserver(stillObserver)
         }
+        if let favoritesObserver {
+            NotificationCenter.default.removeObserver(favoritesObserver)
+        }
     }
 
     private var stillObserver: NSObjectProtocol?
@@ -74,9 +79,14 @@ final class LiveTVViewController: UIViewController {
             forName: .channelStillCaptured, object: nil, queue: .main
         ) { [weak self] note in
             guard let self, let id = note.userInfo?["streamId"] as? Int else { return }
+            self.favoritesRow?.refreshStill(for: id)
             self.recentsRow?.refreshStill(for: id)
             self.sectionRows.forEach { $0.refreshStill(for: id) }
         }
+
+        favoritesObserver = NotificationCenter.default.addObserver(
+            forName: .liveFavoritesChanged, object: nil, queue: .main
+        ) { [weak self] _ in self?.refreshFavoritesRow() }
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -175,6 +185,24 @@ final class LiveTVViewController: UIViewController {
         searchButton.addTarget(self, action: #selector(searchTapped), for: .primaryActionTriggered)
         headerRow.addSubview(searchButton)
 
+        var guideConfig = UIButton.Configuration.plain()
+        guideConfig.title = "  Guide"
+        guideConfig.image = UIImage(systemName: "rectangle.grid.3x2",
+                                    withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .medium))
+        guideConfig.baseForegroundColor = UIColor(white: 0.5, alpha: 1)
+        guideConfig.background.backgroundColor = UIColor(white: 0.08, alpha: 1)
+        guideConfig.background.cornerRadius = 16
+        guideConfig.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20)
+        guideConfig.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attr in
+            var attr = attr
+            attr.font = AppTheme.font(22, weight: .medium)
+            return attr
+        }
+        let guideButton = UIButton(configuration: guideConfig)
+        guideButton.addTarget(self, action: #selector(guideTapped), for: .primaryActionTriggered)
+        guideButton.translatesAutoresizingMaskIntoConstraints = false
+        headerRow.addSubview(guideButton)
+
         NSLayoutConstraint.activate([
             headerRow.heightAnchor.constraint(equalToConstant: 56),
             titleLabel.leadingAnchor.constraint(equalTo: headerRow.leadingAnchor, constant: Layout.screenPadding),
@@ -182,15 +210,21 @@ final class LiveTVViewController: UIViewController {
             searchButton.trailingAnchor.constraint(equalTo: headerRow.trailingAnchor, constant: -Layout.trailingPadding),
             searchButton.centerYAnchor.constraint(equalTo: headerRow.centerYAnchor),
             searchButton.widthAnchor.constraint(equalToConstant: 320),
-            searchButton.heightAnchor.constraint(equalToConstant: 50)
+            searchButton.heightAnchor.constraint(equalToConstant: 50),
+            guideButton.trailingAnchor.constraint(equalTo: searchButton.leadingAnchor, constant: -16),
+            guideButton.centerYAnchor.constraint(equalTo: headerRow.centerYAnchor),
+            guideButton.heightAnchor.constraint(equalToConstant: 50)
         ])
         contentStack.addArrangedSubview(headerRow)
 
         hero.isHidden = true
         hero.onWatch = { [weak self] streamId in
-            guard let self, let stream = self.allStreamsCache[streamId]
-                ?? RecentChannels.load().first(where: { $0.streamId == streamId }) else { return }
+            guard let self, let stream = self.resolveStream(streamId) else { return }
             self.playStream(stream)
+        }
+        hero.onStartOver = { [weak self] streamId, program in
+            guard let self, let stream = self.resolveStream(streamId) else { return }
+            self.playTimeshift(stream, program: program)
         }
         contentStack.addArrangedSubview(hero)
         contentStack.setCustomSpacing(40, after: headerRow)
@@ -256,6 +290,8 @@ final class LiveTVViewController: UIViewController {
     private func loadAllData() {
         Task {
             do {
+                // Server timezone (for catch-up start times) + account limits.
+                async let _ = XtreamAPI.shared.fetchAccountInfo()
                 // Step 1: Load categories (fast)
                 let allCats = try await XtreamAPI.shared.getCategories()
 
@@ -411,24 +447,23 @@ final class LiveTVViewController: UIViewController {
         for v in sectionViews { v.removeFromSuperview() }
         sectionViews.removeAll()
         sectionRows.removeAll()
+        favoritesRow = nil
         recentsRow = nil
 
-        let recents = LiveTVRowView(title: "Recently Watched")
-        recents.onSelect = { [weak self] stream in self?.playStream(stream) }
-        recents.onFocusStream = { [weak self] stream, name, program in
-            self?.heroShow(stream, cleanName: name, program: program)
-        }
+        let favorites = makeRow(title: "My Channels")
+        contentStack.addArrangedSubview(favorites)
+        sectionViews.append(favorites)
+        favoritesRow = favorites
+        refreshFavoritesRow()
+
+        let recents = makeRow(title: "Recently Watched")
         contentStack.addArrangedSubview(recents)
         sectionViews.append(recents)
         recentsRow = recents
         refreshRecentsRow()
 
         for section in categorySections {
-            let row = LiveTVRowView(title: section.name)
-            row.onSelect = { [weak self] stream in self?.playStream(stream) }
-            row.onFocusStream = { [weak self] stream, name, program in
-                self?.heroShow(stream, cleanName: name, program: program)
-            }
+            let row = makeRow(title: section.name)
             contentStack.addArrangedSubview(row)
             sectionViews.append(row)
             sectionRows.append(row)
@@ -446,10 +481,74 @@ final class LiveTVViewController: UIViewController {
         }
     }
 
-    private func heroShow(_ stream: XtreamStream, cleanName: String, program: XtreamEPGEntry?) {
+    private func makeRow(title: String) -> LiveTVRowView {
+        let row = LiveTVRowView(title: title)
+        row.onSelect = { [weak self] stream in self?.playStream(stream) }
+        row.onFocusStream = { [weak self] stream, name, program in
+            self?.heroShow(stream, cleanName: name, program: program)
+        }
+        row.onLongPress = { [weak self] stream in self?.presentChannelMenu(for: stream) }
+        return row
+    }
+
+    /// My Channels — favorites pinned above everything, Hulu-style.
+    private func refreshFavoritesRow() {
+        guard let favoritesRow else { return }
+        let streams = LiveFavorites.load()
+        favoritesRow.setStreams(streams, fallbackIcons: fallbackIcons)
+        favoritesRow.isHidden = streams.isEmpty
+        favoritesRow.applyEPG(epgCache)
+    }
+
+    private func heroShow(_ stream: XtreamStream, cleanName: String, program: LiveProgram?) {
+        let pair = EPGStore.shared.nowNext(forStream: stream.streamId)
         hero.update(stream: stream, cleanName: cleanName,
-                    program: program ?? epgCache[stream.streamId],
+                    now: program ?? pair.now, next: pair.next,
                     fallbackIcon: fallbackIcons[stream.streamId])
+    }
+
+    // MARK: - Channel actions (long-press)
+
+    /// Watch Live / Start Over / My Channels — Apple's canonical live action
+    /// set, minus Record.
+    private func presentChannelMenu(for stream: XtreamStream) {
+        let cleanName = ChannelNames.clean(stream.name)
+        let sheet = UIAlertController(title: cleanName, message: nil, preferredStyle: .actionSheet)
+
+        sheet.addAction(UIAlertAction(title: "Watch Live", style: .default) { [weak self] _ in
+            self?.playStream(stream)
+        })
+
+        if stream.hasArchive, let program = EPGStore.shared.current(forStream: stream.streamId) {
+            sheet.addAction(UIAlertAction(title: "Start Over — \(program.title)", style: .default) { [weak self] _ in
+                self?.playTimeshift(stream, program: program)
+            })
+        }
+
+        let isFavorite = LiveFavorites.isFavorite(stream.streamId)
+        sheet.addAction(UIAlertAction(
+            title: isFavorite ? "Remove from My Channels" : "Add to My Channels",
+            style: .default
+        ) { _ in
+            LiveFavorites.toggle(stream)
+        })
+
+        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        present(sheet, animated: true)
+    }
+
+    /// Catch-up playback: a bounded, seekable stream from the program start.
+    func playTimeshift(_ stream: XtreamStream, program: LiveProgram) {
+        guard let url = XtreamAPI.shared.timeshiftURL(
+            streamId: stream.streamId, start: program.start,
+            durationMinutes: program.durationMinutes) else { return }
+        hero.stopPreview()
+        hero.setOnscreen(false)
+        RecentChannels.record(stream)
+        needsRecentsRefresh = true
+        let playerVC = PlayerViewController(streamURL: url, itemId: nil,
+                                            title: program.title, startPositionTicks: 0)
+        present(playerVC, animated: true)
     }
 
     /// The billboard only streams while it's actually visible.
@@ -489,43 +588,80 @@ final class LiveTVViewController: UIViewController {
     private func loadEPGForAllChannels() {
         epgLoadTask?.cancel()
 
-        // Recently watched first, then every visible stream — deduped.
-        var streamIds: [Int] = []
-        var seen = Set<Int>()
-        for id in recentChannelIds where seen.insert(id).inserted {
-            streamIds.append(id)
-        }
-        for section in categorySections {
-            for stream in section.streams where seen.insert(stream.streamId).inserted {
-                streamIds.append(stream.streamId)
-            }
-        }
+        // Everything on the page (plus favorites/recents) registers with the
+        // guide store so one xmltv fetch covers it all.
+        var allStreams = categorySections.flatMap { $0.streams }
+        allStreams.append(contentsOf: LiveFavorites.load())
+        allStreams.append(contentsOf: RecentChannels.load())
+        EPGStore.shared.register(streams: allStreams)
 
         epgLoadTask = Task { [weak self] in
-            await XtreamAPI.shared.fetchCurrentPrograms(streamIds: streamIds) { delta in
-                guard let self else { return }
-                self.epgCache.merge(delta) { _, new in new }
-                self.recentsRow?.applyEPG(delta)
-                self.sectionRows.forEach { $0.applyEPG(delta) }
-                if let entry = delta[self.hero.currentStreamId] {
-                    self.hero.updateProgram(entry)
+            let ok = await EPGStore.shared.ensureFresh()
+            guard let self, !Task.isCancelled else { return }
+
+            if ok {
+                self.applyGuideToPage()
+            } else {
+                // Provider doesn't serve xmltv (or it's down): fall back to
+                // the per-channel path, gently, and feed results into the
+                // same store.
+                Log.error(.liveTV, "xmltv unavailable — falling back to per-channel EPG")
+                var streamIds: [Int] = []
+                var seen = Set<Int>()
+                for id in self.recentChannelIds where seen.insert(id).inserted { streamIds.append(id) }
+                for stream in allStreams where seen.insert(stream.streamId).inserted {
+                    streamIds.append(stream.streamId)
+                }
+                await XtreamAPI.shared.fetchCurrentPrograms(streamIds: streamIds) { [weak self] delta in
+                    for (id, entry) in delta {
+                        EPGStore.shared.mergeFallback(streamId: id, entries: [entry])
+                    }
+                    self?.applyGuideToPage()
                 }
             }
-            // Provider EPG endpoints flake (502 bursts). If the entire sweep
-            // came back empty, try once more in a couple of minutes instead
-            // of leaving the page sterile until the next visit.
-            guard let self, !Task.isCancelled, self.epgCache.isEmpty,
-                  !self.didRetryEPG else { return }
-            self.didRetryEPG = true
-            try? await Task.sleep(nanoseconds: 130_000_000_000)
-            guard !Task.isCancelled else { return }
-            self.loadEPGForAllChannels()
         }
     }
 
-    private var didRetryEPG = false
+    /// Pulls current programs for every stream on the page out of the store
+    /// and pushes them onto rows, cards, and the billboard.
+    private func applyGuideToPage() {
+        var delta: [Int: LiveProgram] = [:]
+        var streams = categorySections.flatMap { $0.streams }
+        streams.append(contentsOf: LiveFavorites.load())
+        streams.append(contentsOf: RecentChannels.load())
+        for stream in streams {
+            if let program = EPGStore.shared.current(forStream: stream.streamId) {
+                delta[stream.streamId] = program
+            }
+        }
+        guard !delta.isEmpty else { return }
+        epgCache.merge(delta) { _, new in new }
+        favoritesRow?.applyEPG(delta)
+        recentsRow?.applyEPG(delta)
+        sectionRows.forEach { $0.applyEPG(delta) }
+        let pair = EPGStore.shared.nowNext(forStream: hero.currentStreamId)
+        if pair.now != nil || pair.next != nil {
+            hero.updatePrograms(now: pair.now, next: pair.next)
+        }
+    }
 
     // MARK: - Actions
+
+    private func resolveStream(_ streamId: Int) -> XtreamStream? {
+        allStreamsCache[streamId]
+            ?? LiveFavorites.load().first(where: { $0.streamId == streamId })
+            ?? RecentChannels.load().first(where: { $0.streamId == streamId })
+    }
+
+    @objc private func guideTapped() {
+        let guide = GuideViewController(
+            sections: categorySections,
+            fallbackIcons: fallbackIcons,
+            onPlayLive: { [weak self] stream in self?.playStream(stream) },
+            onPlayTimeshift: { [weak self] stream, program in self?.playTimeshift(stream, program: program) }
+        )
+        (parent as? RootViewController)?.showDetail(guide)
+    }
 
     @objc private func searchTapped() {
         let alert = UIAlertController(title: "Search Channels", message: nil, preferredStyle: .alert)
@@ -534,8 +670,27 @@ final class LiveTVViewController: UIViewController {
             field.text = self.searchQuery
         }
         alert.addAction(UIAlertAction(title: "Search", style: .default) { [weak self] _ in
-            self?.searchQuery = alert.textFields?.first?.text ?? ""
-            self?.applySearchFilter()
+            guard let self else { return }
+            let query = alert.textFields?.first?.text ?? ""
+            self.searchQuery = query
+            self.applySearchFilter()
+            // With guide data, also surface PROGRAM matches ("find the game").
+            if !query.isEmpty, EPGStore.shared.hasData {
+                let programHits = EPGStore.shared.searchPrograms(query: query)
+                if !programHits.isEmpty {
+                    let results = LiveSearchResultsViewController(
+                        query: query,
+                        hits: programHits.compactMap { hit in
+                            self.resolveStream(hit.streamId).map { ($0, hit.program) }
+                        },
+                        onPlayLive: { [weak self] stream in self?.playStream(stream) },
+                        onPlayTimeshift: { [weak self] stream, program in
+                            self?.playTimeshift(stream, program: program)
+                        }
+                    )
+                    (self.parent as? RootViewController)?.showDetail(results)
+                }
+            }
         })
         alert.addAction(UIAlertAction(title: "Clear", style: .destructive) { [weak self] _ in
             self?.searchQuery = ""
