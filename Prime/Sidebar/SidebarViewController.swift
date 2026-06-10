@@ -21,10 +21,7 @@ final class SidebarViewController: UIViewController {
     /// Netflix fade their nav into the content rather than carving a flat box.
     private let scrim = CAGradientLayer()
 
-    private let wordmark = UILabel()
-    /// "P." stand-in shown while the rail is collapsed, so the brand never
-    /// fully disappears from the screen.
-    private let monogram = UILabel()
+    private let wordmark = PrimeWordmarkView()
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -36,42 +33,13 @@ final class SidebarViewController: UIViewController {
         selectDestination(.home, animated: false)
     }
 
-    /// Brand mark anchoring the rail — every premium app has one. Type-based
-    /// "PRIME" with wide tracking and a gold accent dot reads as a logo.
+    /// Brand mark anchoring the rail — a living wordmark that morphs between
+    /// "PRIME." and "P." as the rail breathes.
     private func setupWordmark() {
-        let text = NSMutableAttributedString(string: "PRIME", attributes: [
-            .font: AppTheme.font(26, weight: .bold),
-            .foregroundColor: UIColor.white,
-            .kern: 4.0
-        ])
-        text.append(NSAttributedString(string: ".", attributes: [
-            .font: AppTheme.font(26, weight: .bold),
-            .foregroundColor: AppTheme.accent
-        ]))
-        wordmark.attributedText = text
-        wordmark.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(wordmark)
-
-        let mono = NSMutableAttributedString(string: "P", attributes: [
-            .font: AppTheme.font(26, weight: .bold),
-            .foregroundColor: UIColor.white
-        ])
-        mono.append(NSAttributedString(string: ".", attributes: [
-            .font: AppTheme.font(26, weight: .bold),
-            .foregroundColor: AppTheme.accent
-        ]))
-        monogram.attributedText = mono
-        monogram.alpha = 0
-        monogram.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(monogram)
-
         NSLayoutConstraint.activate([
             wordmark.topAnchor.constraint(equalTo: view.topAnchor, constant: 48),
-            wordmark.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 26),
-            // Centered on the collapsed 88pt rail (44 from the screen edge),
-            // vertically aligned with the wordmark it swaps with.
-            monogram.centerYAnchor.constraint(equalTo: wordmark.centerYAnchor),
-            monogram.centerXAnchor.constraint(equalTo: view.leadingAnchor, constant: 44)
+            wordmark.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 26)
         ])
     }
 
@@ -187,20 +155,20 @@ final class SidebarViewController: UIViewController {
     // MARK: - Expand / Collapse
 
     /// Geometry only — pair with `setLabelAlpha` so text visibility can be
-    /// phased against the width animation instead of riding inside it.
+    /// phased against the width animation instead of riding inside it. The
+    /// wordmark morphs on its own clock.
     func setSidebarExpanded(_ expanded: Bool) {
         isExpanded = expanded
+        wordmark.setCollapsed(!expanded)
         for button in menuButtons {
             button.setExpanded(expanded)
         }
     }
 
-    /// 1 = expanded chrome (labels + wordmark), 0 = collapsed chrome
-    /// (monogram). Animatable from the outside.
+    /// 1 = expanded chrome (menu labels), 0 = collapsed. Animatable from the
+    /// outside.
     func setLabelAlpha(_ alpha: CGFloat) {
         collapseButton.alpha = alpha
-        wordmark.alpha = alpha
-        monogram.alpha = 1 - alpha
         for button in menuButtons {
             button.setLabelAlpha(alpha)
         }
@@ -213,5 +181,107 @@ final class SidebarViewController: UIViewController {
             return [selected]
         }
         return menuButtons.isEmpty ? [] : [menuButtons[0]]
+    }
+}
+
+// MARK: - Morphing wordmark
+
+/// "PRIME." that breathes with the rail: collapsing, the inner letters tuck
+/// into the P while the accent dot rides home beside it ("P."); expanding,
+/// the dot leads back out and the letters cascade into place. One living
+/// logo instead of two labels crossfading.
+final class PrimeWordmarkView: UIView {
+
+    private var letters: [UILabel] = []   // P R I M E
+    private let dot = UILabel()
+    private var collapsed = false
+
+    /// Tracking between glyphs (visual stand-in for the old kern).
+    private let spacing: CGFloat = 4
+    /// Collapsed, the mark nudges right so "P." sits on the icon column.
+    private let railShift: CGFloat = 8
+
+    init() {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        var previous: UILabel?
+        for ch in ["P", "R", "I", "M", "E"] {
+            let label = UILabel()
+            label.text = ch
+            label.font = AppTheme.font(26, weight: .bold)
+            label.textColor = .white
+            label.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(label)
+            NSLayoutConstraint.activate([
+                label.leadingAnchor.constraint(
+                    equalTo: previous?.trailingAnchor ?? leadingAnchor,
+                    constant: previous == nil ? 0 : spacing),
+                label.centerYAnchor.constraint(equalTo: centerYAnchor)
+            ])
+            letters.append(label)
+            previous = label
+        }
+
+        dot.text = "."
+        dot.font = AppTheme.font(26, weight: .bold)
+        dot.textColor = AppTheme.accent
+        dot.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(dot)
+
+        NSLayoutConstraint.activate([
+            dot.leadingAnchor.constraint(equalTo: letters[letters.count - 1].trailingAnchor, constant: spacing),
+            dot.centerYAnchor.constraint(equalTo: centerYAnchor),
+            heightAnchor.constraint(equalTo: letters[0].heightAnchor),
+            trailingAnchor.constraint(equalTo: dot.trailingAnchor)
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func setCollapsed(_ newValue: Bool) {
+        guard newValue != collapsed else { return }
+        collapsed = newValue
+        layoutIfNeeded()
+
+        let p = letters[0]
+        let inner = Array(letters.dropFirst())
+
+        if newValue {
+            // Inner letters tuck toward the P, outermost first.
+            for (i, letter) in inner.enumerated() {
+                let tuck = -(letter.frame.minX - p.frame.maxX) * 0.7
+                UIView.animate(withDuration: 0.26,
+                               delay: Double(inner.count - 1 - i) * 0.035,
+                               options: [.curveEaseIn, .allowUserInteraction, .beginFromCurrentState]) {
+                    letter.alpha = 0
+                    letter.transform = CGAffineTransform(translationX: tuck, y: 0)
+                }
+            }
+            // The dot rides home beside the P on a spring; the P eases onto
+            // the icon column.
+            let dotHome = (p.frame.maxX + spacing + railShift) - dot.frame.minX
+            UIView.animate(withDuration: 0.55, delay: 0.08,
+                           usingSpringWithDamping: 0.78, initialSpringVelocity: 0.4,
+                           options: [.allowUserInteraction, .beginFromCurrentState]) {
+                self.dot.transform = CGAffineTransform(translationX: dotHome, y: 0)
+                p.transform = CGAffineTransform(translationX: self.railShift, y: 0)
+            }
+        } else {
+            // Dot leads back out; letters cascade into place behind it.
+            UIView.animate(withDuration: 0.5, delay: 0,
+                           usingSpringWithDamping: 0.8, initialSpringVelocity: 0.3,
+                           options: [.allowUserInteraction, .beginFromCurrentState]) {
+                self.dot.transform = .identity
+                p.transform = .identity
+            }
+            for (i, letter) in inner.enumerated() {
+                UIView.animate(withDuration: 0.32, delay: 0.06 + Double(i) * 0.04,
+                               options: [.curveEaseOut, .allowUserInteraction, .beginFromCurrentState]) {
+                    letter.alpha = 1
+                    letter.transform = .identity
+                }
+            }
+        }
     }
 }

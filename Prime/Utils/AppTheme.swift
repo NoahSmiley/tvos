@@ -40,7 +40,7 @@ enum AppTheme {
 
     /// Brand glint — reserved for the wordmark dot and nothing else. The UI
     /// chrome itself stays strictly monochrome; color comes from artwork.
-    static let accent = UIColor(red: 0.83, green: 0.69, blue: 0.42, alpha: 1)   // #d4b06b
+    static let accent = UIColor(red: 0.38, green: 0.855, blue: 0.984, alpha: 1)   // #61dafb
 
     /// Hairline used for chip borders and glass edges.
     static let hairline = UIColor(white: 1.0, alpha: 0.10)
