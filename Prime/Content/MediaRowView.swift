@@ -80,6 +80,27 @@ final class MediaRowView: UIView {
         // Vertical moves reach this row from any horizontal position, even
         // when no card sits directly above/below the press.
         addRowFocusGuide(over: collectionView, preferring: [collectionView])
+
+        // The crown moves between titles — refresh visible cards in place
+        // (no reload; focus stays put).
+        crownObserver = NotificationCenter.default.addObserver(
+            forName: .favoritePickChanged, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            for indexPath in self.collectionView.indexPathsForVisibleItems {
+                guard indexPath.item < self.items.count else { continue }
+                (self.collectionView.cellForItem(at: indexPath) as? MediaCardCell)?
+                    .configure(with: self.items[indexPath.item])
+            }
+        }
+    }
+
+    private var crownObserver: NSObjectProtocol?
+
+    deinit {
+        if let crownObserver {
+            NotificationCenter.default.removeObserver(crownObserver)
+        }
     }
 
     required init?(coder: NSCoder) { fatalError() }

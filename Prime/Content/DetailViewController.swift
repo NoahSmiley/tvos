@@ -376,6 +376,21 @@ final class DetailViewController: UIViewController {
         if let genres = item.genres?.prefix(3), !genres.isEmpty {
             addMeta(to: metaStack, text: genres.joined(separator: " · "))
         }
+        if FavoritePicks.isFavorite(item) {
+            // Sits inline with the rating, crown + name in the brand accent.
+            let s = UIStackView()
+            s.axis = .horizontal; s.spacing = 6; s.alignment = .center
+            let crown = UIImageView(image: UIImage(systemName: "crown.fill"))
+            crown.tintColor = AppTheme.accent
+            crown.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
+            s.addArrangedSubview(crown)
+            let l = UILabel()
+            l.text = FavoritePicks.label
+            l.font = AppTheme.font(21, weight: .semibold)
+            l.textColor = AppTheme.accent
+            s.addArrangedSubview(l)
+            metaStack.addArrangedSubview(s)
+        }
 
         contentStack.addArrangedSubview(metaStack)
         editorialCascadeViews.append(metaStack)

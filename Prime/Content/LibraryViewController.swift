@@ -30,7 +30,6 @@ final class LibraryViewController: UIViewController {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    deinit { loadTask?.cancel() }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -39,6 +38,27 @@ final class LibraryViewController: UIViewController {
         setupCollectionView()
         showSkeleton()
         loadItems()
+
+        // The crown moves between titles — refresh visible cards in place.
+        crownObserver = NotificationCenter.default.addObserver(
+            forName: .favoritePickChanged, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            for indexPath in self.collectionView.indexPathsForVisibleItems {
+                guard indexPath.item < self.items.count else { continue }
+                (self.collectionView.cellForItem(at: indexPath) as? MediaCardCell)?
+                    .configure(with: self.items[indexPath.item])
+            }
+        }
+    }
+
+    private var crownObserver: NSObjectProtocol?
+
+    deinit {
+        loadTask?.cancel()
+        if let crownObserver {
+            NotificationCenter.default.removeObserver(crownObserver)
+        }
     }
 
     private func showSkeleton() {

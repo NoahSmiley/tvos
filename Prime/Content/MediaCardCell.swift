@@ -12,6 +12,8 @@ final class MediaCardCell: UICollectionViewCell {
     private let titleLabel = UILabel()
     /// "4K" / "HD" quality chip pinned top-right of the poster.
     private let badgeLabel = PaddedLabel()
+    /// Crown pinned top-left — this is the user's one favorite movie/show.
+    private let crownBadge = UIImageView()
 
     private var loadTask: Task<Void, Never>?
     private var currentItem: JellyfinItem?
@@ -68,6 +70,22 @@ final class MediaCardCell: UICollectionViewCell {
         badgeLabel.translatesAutoresizingMaskIntoConstraints = false
         posterContainer.addSubview(badgeLabel)
 
+        // Crown badge — dark glass chip, React-blue crown
+        crownBadge.image = UIImage(
+            systemName: "crown.fill",
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
+        )
+        crownBadge.tintColor = AppTheme.accent
+        crownBadge.contentMode = .center
+        crownBadge.backgroundColor = UIColor.black.withAlphaComponent(0.6)
+        crownBadge.layer.cornerRadius = 6
+        crownBadge.layer.borderWidth = 1
+        crownBadge.layer.borderColor = AppTheme.hairline.cgColor
+        crownBadge.clipsToBounds = true
+        crownBadge.isHidden = true
+        crownBadge.translatesAutoresizingMaskIntoConstraints = false
+        posterContainer.addSubview(crownBadge)
+
         // Title revealed on focus, below the poster
         titleLabel.font = AppTheme.font(20, weight: .medium)
         titleLabel.textColor = AppTheme.text
@@ -94,6 +112,11 @@ final class MediaCardCell: UICollectionViewCell {
 
             badgeLabel.topAnchor.constraint(equalTo: posterContainer.topAnchor, constant: 10),
             badgeLabel.trailingAnchor.constraint(equalTo: posterContainer.trailingAnchor, constant: -10),
+
+            crownBadge.topAnchor.constraint(equalTo: posterContainer.topAnchor, constant: 10),
+            crownBadge.leadingAnchor.constraint(equalTo: posterContainer.leadingAnchor, constant: 10),
+            crownBadge.widthAnchor.constraint(equalToConstant: 36),
+            crownBadge.heightAnchor.constraint(equalToConstant: 28),
 
             progressBar.bottomAnchor.constraint(equalTo: posterContainer.bottomAnchor),
             progressBar.leadingAnchor.constraint(equalTo: posterContainer.leadingAnchor),
@@ -129,6 +152,8 @@ final class MediaCardCell: UICollectionViewCell {
         } else {
             badgeLabel.isHidden = true
         }
+
+        crownBadge.isHidden = !FavoritePicks.isFavorite(item)
 
         if let percentage = item.userData?.playedPercentage, percentage > 0 {
             progressBar.isHidden = false
@@ -187,24 +212,33 @@ final class MediaCardCell: UICollectionViewCell {
         posterImageView.image = nil
         progressBar.isHidden = true
         badgeLabel.isHidden = true
+        crownBadge.isHidden = true
         titleLabel.alpha = 0
         titleLabel.text = nil
         currentItem = nil
         removeFocusParallax()
     }
 
-    // MARK: - Long Press → Poster Picker
+    // MARK: - Long Press → Crown
 
+    /// Hold select on a poster to crown it as the user's one favorite movie
+    /// or show (crowning another title moves the crown). Hold again to
+    /// uncrown.
     @objc private func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
-        guard gesture.state == .began, let item = currentItem else { return }
+        guard gesture.state == .began, let item = currentItem,
+              FavoritePicks.canCrown(item) else { return }
 
-        let cache = PosterCacheManager.shared
-        let count = cache.posterCount(for: item)
+        let nowFavorite = FavoritePicks.toggle(item)
+        crownBadge.isHidden = !nowFavorite
+        guard nowFavorite else { return }
 
-        guard count > 1 else { return }
-
-        // Show poster picker
-        showPosterPicker(for: item)
+        // The crown lands with a pop.
+        crownBadge.transform = CGAffineTransform(scaleX: 0.2, y: 0.2)
+        UIView.animate(withDuration: 0.5, delay: 0,
+                       usingSpringWithDamping: 0.55, initialSpringVelocity: 0.8,
+                       options: [.allowUserInteraction]) {
+            self.crownBadge.transform = .identity
+        }
     }
 
     private func showPosterPicker(for item: JellyfinItem) {
