@@ -19,8 +19,6 @@ final class PlayerViewController: AVPlayerViewController {
     private var nextEpisode: JellyfinItem?
     var onPlayNextEpisode: ((JellyfinItem) -> Void)?
 
-    // Overlay buttons
-    private let skipIntroButton = UIButton(type: .custom)
     private var skipIntroShown = false
     private var nextEpisodeShown = false
 
@@ -93,7 +91,6 @@ final class PlayerViewController: AVPlayerViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        setupOverlayButtons()
         setupPlayer()
     }
 
@@ -133,52 +130,6 @@ final class PlayerViewController: AVPlayerViewController {
             return
         }
         super.pressesEnded(presses, with: event)
-    }
-
-    // MARK: - Overlay Buttons
-
-    private func setupOverlayButtons() {
-        // Skip Intro button (Next Episode is handled by the Up Next card).
-        configureOverlayButton(skipIntroButton, title: "Skip Intro", icon: "forward.fill")
-        skipIntroButton.addTarget(self, action: #selector(skipIntroTapped), for: .primaryActionTriggered)
-        view.addSubview(skipIntroButton)
-
-        NSLayoutConstraint.activate([
-            skipIntroButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -80),
-            skipIntroButton.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -120)
-        ])
-    }
-
-    private func configureOverlayButton(_ button: UIButton, title: String, icon: String) {
-        button.translatesAutoresizingMaskIntoConstraints = false
-        button.alpha = 0
-        button.isHidden = true
-
-        var config = UIButton.Configuration.filled()
-        config.title = title
-        config.image = UIImage(systemName: icon)
-        config.imagePadding = 10
-        config.cornerStyle = .capsule
-        config.contentInsets = NSDirectionalEdgeInsets(top: 16, leading: 28, bottom: 16, trailing: 28)
-        config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 18, weight: .bold)
-        button.configuration = config
-
-        // Same focus language as the rest of the app: dark glass at rest,
-        // solid white when the engine lands on it.
-        button.configurationUpdateHandler = { btn in
-            guard var config = btn.configuration else { return }
-            let focused = btn.isFocused
-            config.baseForegroundColor = focused ? .black : .white
-            config.baseBackgroundColor = focused ? .white : UIColor(white: 0.12, alpha: 0.85)
-            config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attr in
-                var attr = attr
-                attr.font = AppTheme.font(24, weight: .semibold)
-                attr.foregroundColor = focused ? .black : .white
-                return attr
-            }
-            btn.configuration = config
-            btn.transform = focused ? CGAffineTransform(scaleX: 1.05, y: 1.05) : .identity
-        }
     }
 
     // MARK: - Setup
@@ -351,14 +302,22 @@ final class PlayerViewController: AVPlayerViewController {
         guard let time = player?.currentTime(), time.seconds.isFinite else { return }
         let pos = time.seconds
 
-        // Skip Intro: show when we're in the intro chapter
+        // Skip Intro: surface while inside the intro chapter. This must be a
+        // contextualAction — AVPlayerViewController never hands focus to
+        // views laid over it, so a custom button is unreachable decoration.
         if let introStart = introStartSeconds, let introEnd = introEndSeconds {
             if pos >= introStart && pos < introEnd && !skipIntroShown {
-                showButton(skipIntroButton)
                 skipIntroShown = true
+                contextualActions = [UIAction(title: "Skip Intro",
+                                              image: UIImage(systemName: "forward.fill")) { [weak self] _ in
+                    guard let self, let end = self.introEndSeconds else { return }
+                    self.player?.seek(to: CMTime(seconds: end, preferredTimescale: 1000))
+                    self.skipIntroShown = false
+                    self.contextualActions = []
+                }]
             } else if (pos < introStart || pos >= introEnd) && skipIntroShown {
-                hideButton(skipIntroButton)
                 skipIntroShown = false
+                contextualActions = []
             }
         }
 
@@ -392,9 +351,11 @@ final class PlayerViewController: AVPlayerViewController {
         let card = UpNextCardView(episode: next)
         card.onPlay = { [weak self] in self?.playNext() }
         view.addSubview(card)
+        // Sits above the bottom strip where the system renders the
+        // "Play Now" contextual pill.
         NSLayoutConstraint.activate([
             card.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -80),
-            card.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -100)
+            card.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -240)
         ])
         upNextCard = card
 
@@ -406,11 +367,14 @@ final class PlayerViewController: AVPlayerViewController {
             card.transform = .identity
         }
         card.startCountdown(seconds: 12)
-        setNeedsFocusUpdate()
-        updateFocusIfNeeded()
+        contextualActions = [UIAction(title: "Play Now",
+                                      image: UIImage(systemName: "play.fill")) { [weak self] _ in
+            self?.playNext()
+        }]
     }
 
     private func hideUpNextCard() {
+        contextualActions = []
         guard let card = upNextCard else { return }
         card.stopCountdown()
         upNextCard = nil
@@ -425,44 +389,6 @@ final class PlayerViewController: AVPlayerViewController {
         stopPlayback()
         dismiss(animated: true) { [weak self] in
             self?.onPlayNextEpisode?(next)
-        }
-    }
-
-    override var preferredFocusEnvironments: [UIFocusEnvironment] {
-        if let card = upNextCard { return [card] }
-        return super.preferredFocusEnvironments
-    }
-
-    // MARK: - Button Actions
-
-    @objc private func skipIntroTapped() {
-        guard let introEnd = introEndSeconds else { return }
-        player?.seek(to: CMTime(seconds: introEnd, preferredTimescale: 1000))
-        hideButton(skipIntroButton)
-        skipIntroShown = false
-    }
-
-    // MARK: - Button Animation
-
-    private func showButton(_ button: UIButton) {
-        button.isHidden = false
-        button.transform = CGAffineTransform(translationX: 0, y: 24)
-        UIView.animate(withDuration: 0.5, delay: 0,
-                       usingSpringWithDamping: 0.85, initialSpringVelocity: 0.3,
-                       options: [.allowUserInteraction]) {
-            button.alpha = 1
-            button.transform = .identity
-        }
-    }
-
-    private func hideButton(_ button: UIButton) {
-        UIView.animate(withDuration: 0.3, delay: 0,
-                       options: [.curveEaseIn, .allowUserInteraction]) {
-            button.alpha = 0
-            button.transform = CGAffineTransform(translationX: 0, y: 24)
-        } completion: { _ in
-            button.isHidden = true
-            button.transform = .identity
         }
     }
 
