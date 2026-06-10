@@ -380,50 +380,20 @@ final class RootViewController: UIViewController {
             contentContainerView.bringSubviewToFront(newVC.view)
         }
 
-        // 0.02, not 0: the focus engine skips alpha-0 views, so restoring
-        // focus into a page mid-fade would bounce to the hero (scrolling to
-        // the top) and then re-resolve back down to the saved row — the
-        // visible "scrolls up then back down" jank on returning home.
+        // The whole transition: the incoming page dissolves in over the
+        // outgoing page, which stays fully opaque and perfectly still.
+        // No snapshots, no scaling — artwork never inflates or collapses.
+        // Arrival personality comes from the page's own entrance cascade
+        // and the focus feedback, the way the reference apps do it.
+        //
+        // (Alpha starts at 0.02, not 0: the focus engine skips alpha-0
+        // views, and focus must be restorable into the page from frame one
+        // or it bounces via the hero and visibly re-scrolls.)
         newVC.view.alpha = 0.02
-        // Returning pages come forward from the depth they receded to; fresh
-        // pages arrive at rest scale (the artwork carries the zoom story).
-        if isReturning {
-            newVC.view.transform = CGAffineTransform(scaleX: 0.96, y: 0.96)
-            Motion.settle { newVC.view.transform = .identity }
-        } else {
-            newVC.view.transform = .identity
-        }
-        UIView.animate(withDuration: 0.38, delay: 0,
+        newVC.view.transform = .identity
+        UIView.animate(withDuration: 0.32, delay: 0,
                        options: [.curveEaseOut, .allowUserInteraction]) {
             newVC.view.alpha = 1
-        }
-
-        if !isReturning, let sourceView, sourceView.window != nil,
-           let snapshot = sourceView.snapshotView(afterScreenUpdates: false) {
-            // The tapped artwork lifts off the shelf, grows toward the
-            // viewer and dissolves as the page fades in beneath it.
-            snapshot.frame = sourceView.convert(sourceView.bounds, to: view)
-            view.insertSubview(snapshot, aboveSubview: contentContainerView)
-
-            UIView.animate(withDuration: 0.6, delay: 0,
-                           usingSpringWithDamping: 0.9, initialSpringVelocity: 0.4,
-                           options: [.curveEaseInOut, .allowUserInteraction]) {
-                snapshot.center = CGPoint(x: self.view.bounds.midX,
-                                          y: self.view.bounds.midY * 0.78)
-                snapshot.transform = CGAffineTransform(scaleX: 2.8, y: 2.8)
-                snapshot.alpha = 0
-            } completion: { _ in
-                snapshot.removeFromSuperview()
-            }
-        }
-
-        // Outgoing page: opaque, static alpha — recedes slightly as it is
-        // covered, nothing more.
-        if oldVC !== newVC, let departing = oldVC?.view {
-            UIView.animate(withDuration: 0.45, delay: 0,
-                           options: [.curveEaseOut, .allowUserInteraction]) {
-                departing.transform = CGAffineTransform(scaleX: 0.96, y: 0.96)
-            }
         }
 
         newVC.didMove(toParent: self)
