@@ -619,7 +619,7 @@ final class LiveTVViewController: UIViewController {
         needsRecentsRefresh = true
         let playerVC = PlayerViewController(streamURL: url, itemId: nil,
                                             title: program.title, startPositionTicks: 0)
-        present(playerVC, animated: true)
+        presentationHost.present(playerVC, animated: true)
     }
 
     /// The billboard only streams while it's actually visible.
@@ -807,6 +807,13 @@ final class LiveTVViewController: UIViewController {
         present(alert, animated: true)
     }
 
+    /// When the Guide or search results are pushed, THIS page is hidden —
+    /// and UIKit silently refuses to present from a hidden view controller.
+    /// The root is always in the window.
+    private var presentationHost: UIViewController {
+        (parent as? RootViewController) ?? self
+    }
+
     private func playStream(_ stream: XtreamStream) {
         hero.stopPreview()
         hero.setOnscreen(false)
@@ -822,7 +829,7 @@ final class LiveTVViewController: UIViewController {
             RecentChannels.record(s)
             self?.needsRecentsRefresh = true
         }
-        present(playerVC, animated: true)
+        presentationHost.present(playerVC, animated: true)
     }
 }
 

@@ -149,15 +149,21 @@ final class EpisodeRowView: UIView {
         textStack.translatesAutoresizingMaskIntoConstraints = false
         bgView.addSubview(textStack)
 
-        // Use defaultHigh on the fixed thumbnail size so it yields to UIKit's
-        // temporary 0-width/height layout pass without warning. It still wins
-        // against any normal-priority sibling once the row gets its real size.
+        // 999 (not defaultHigh): the thumb's 320x180 must WIN against text
+        // content sizing — at defaultHigh, rows with long overviews squeezed
+        // their thumbs, so every episode still rendered a different size.
+        // (999 instead of required still tolerates UIKit's transient 0-size
+        // layout pass without console warnings.)
         let thumbW = thumbImageView.widthAnchor.constraint(equalToConstant: thumbWidth)
-        thumbW.priority = .defaultHigh
+        thumbW.priority = UILayoutPriority(999)
         let thumbH = thumbImageView.heightAnchor.constraint(equalToConstant: thumbHeight)
-        thumbH.priority = .defaultHigh
-        let thumbBottom = thumbImageView.bottomAnchor.constraint(equalTo: bgView.bottomAnchor, constant: -16)
-        thumbBottom.priority = .defaultHigh
+        thumbH.priority = UILayoutPriority(999)
+        let thumbBottom = thumbImageView.bottomAnchor.constraint(lessThanOrEqualTo: bgView.bottomAnchor, constant: -16)
+        thumbBottom.priority = UILayoutPriority(999)
+        // Row floor: thumb + insets, regardless of how short the text is.
+        let rowFloor = bgView.heightAnchor.constraint(greaterThanOrEqualToConstant: thumbHeight + 32)
+        rowFloor.priority = UILayoutPriority(999)
+        rowFloor.isActive = true
 
         NSLayoutConstraint.activate([
             bgView.topAnchor.constraint(equalTo: topAnchor),

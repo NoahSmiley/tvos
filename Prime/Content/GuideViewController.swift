@@ -515,6 +515,7 @@ private final class GuideRowCell: UICollectionViewCell {
     private var blockWidth: NSLayoutConstraint?
     private var logoTask: Task<Void, Never>?
     private var stream: XtreamStream?
+    private var logoIsDark = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -592,17 +593,22 @@ private final class GuideRowCell: UICollectionViewCell {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    /// The whole row answers "where am I": the lane and chip brighten
-    /// together while any block in this row holds focus.
+    /// The whole row answers "where am I": the focused row's chip flips to a
+    /// WHITE card (the rail's focus language) and its lane brightens — the
+    /// previous gray-on-gray bump disappeared at couch distance.
     func setRowHighlighted(_ highlighted: Bool) {
-        lane.backgroundColor = highlighted ? UIColor(white: 1, alpha: 0.09)
-                                           : UIColor(white: 1, alpha: 0.03)
-        chip.backgroundColor = highlighted ? UIColor(white: 0.18, alpha: 1)
-                                           : UIColor(white: 0.07, alpha: 1)
+        lane.backgroundColor = highlighted ? UIColor(white: 1, alpha: 0.12)
+                                           : UIColor(white: 1, alpha: 0.04)
+        chip.backgroundColor = highlighted ? .white : UIColor(white: 0.07, alpha: 1)
         chip.layer.borderColor = highlighted
-            ? UIColor(white: 1, alpha: 0.45).cgColor
+            ? UIColor.white.cgColor
             : AppTheme.hairline.cgColor
-        nameLabel.textColor = highlighted ? .white : UIColor(white: 0.75, alpha: 1)
+        nameLabel.textColor = highlighted ? .black : UIColor(white: 0.75, alpha: 1)
+        // Templated (dark) logos render white normally — on the white chip
+        // they'd vanish; flip them to black.
+        if logoIsDark {
+            logoView.tintColor = highlighted ? .black : .white
+        }
     }
 
     func configure(stream: XtreamStream, cleanName: String, fallbackIcon: URL?,
@@ -629,6 +635,7 @@ private final class GuideRowCell: UICollectionViewCell {
                 guard let self, !Task.isCancelled, let img else { return }
                 let (isDark, _) = await ImageLoader.cachedLogoAnalysis(for: img, key: url.absoluteString)
                 guard !Task.isCancelled else { return }
+                self.logoIsDark = isDark
                 self.logoView.image = isDark ? img.withRenderingMode(.alwaysTemplate) : img
                 self.logoView.tintColor = isDark ? .white : nil
             }
