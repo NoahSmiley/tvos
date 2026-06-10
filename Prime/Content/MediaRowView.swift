@@ -47,8 +47,6 @@ final class MediaRowView: UIView {
         collectionView.backgroundColor = .clear
         collectionView.showsHorizontalScrollIndicator = false
         collectionView.clipsToBounds = false
-        // Re-entering the row lands on the card you left, not the nearest.
-        collectionView.remembersLastFocusedIndexPath = true
         // The row spans the full screen width, so UIKit would silently add the
         // 60pt overscan safe-area to our inset — shifting every card 60pt
         // right of the row header. The inset below is the whole margin.
@@ -148,5 +146,12 @@ extension MediaRowView: UICollectionViewDataSource, UICollectionViewDelegate {
                 ?? collectionView.cellForItem(at: indexPath)
             delegate?.mediaRowDidSelectItem(item, from: source)
         }
+    }
+
+    /// Entering the row from another row always starts at the first card —
+    /// predictable over clever. (Returning from a detail page still lands on
+    /// the exact card you left; that restore targets the cell directly.)
+    func indexPathForPreferredFocusedView(in collectionView: UICollectionView) -> IndexPath? {
+        items.isEmpty ? nil : IndexPath(item: 0, section: 0)
     }
 }

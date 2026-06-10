@@ -504,7 +504,6 @@ final class DetailViewController: UIViewController {
         let cv = UICollectionView(frame: .zero, collectionViewLayout: layout)
         cv.backgroundColor = .clear
         cv.clipsToBounds = false
-        cv.remembersLastFocusedIndexPath = true
         cv.register(CastCell.self, forCellWithReuseIdentifier: "CastCell")
         cv.dataSource = self
         cv.delegate = self
@@ -876,6 +875,11 @@ extension DetailViewController: UICollectionViewDataSource, UICollectionViewDele
         let member = castMembers[indexPath.item]
         cell.configure(name: member.name, role: member.role, personId: member.id)
         return cell
+    }
+
+    /// Entering the cast row always starts at the first person.
+    func indexPathForPreferredFocusedView(in collectionView: UICollectionView) -> IndexPath? {
+        castMembers.isEmpty ? nil : IndexPath(item: 0, section: 0)
     }
 }
 
