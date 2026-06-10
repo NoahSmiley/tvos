@@ -149,9 +149,10 @@ final class MediaCardCell: UICollectionViewCell {
         }
 
         loadTask = Task { [weak self] in
+            let start = CACurrentMediaTime()
             let image = await ImageLoader.shared.loadImage(from: item.bestPosterURL)
             guard let self, !Task.isCancelled else { return }
-            self.posterImageView.image = image
+            self.posterImageView.setImage(image, loadedIn: CACurrentMediaTime() - start)
             guard let image else { return }
             // The pixel walk decodes the bitmap — keep it off the main actor.
             let color = await Task.detached(priority: .utility) { image.dominantColor }.value

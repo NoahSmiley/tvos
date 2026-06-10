@@ -186,14 +186,23 @@ final class SidebarViewController: UIViewController {
 
     // MARK: - Expand / Collapse
 
+    /// Geometry only — pair with `setLabelAlpha` so text visibility can be
+    /// phased against the width animation instead of riding inside it.
     func setSidebarExpanded(_ expanded: Bool) {
         isExpanded = expanded
-        collapseButton.alpha = expanded ? 1 : 0
-        wordmark.alpha = expanded ? 1 : 0   // wordmark would be clipped when collapsed
-        monogram.alpha = expanded ? 0 : 1   // …the monogram takes its place
-
         for button in menuButtons {
             button.setExpanded(expanded)
+        }
+    }
+
+    /// 1 = expanded chrome (labels + wordmark), 0 = collapsed chrome
+    /// (monogram). Animatable from the outside.
+    func setLabelAlpha(_ alpha: CGFloat) {
+        collapseButton.alpha = alpha
+        wordmark.alpha = alpha
+        monogram.alpha = 1 - alpha
+        for button in menuButtons {
+            button.setLabelAlpha(alpha)
         }
     }
 

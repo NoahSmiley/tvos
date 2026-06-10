@@ -222,7 +222,14 @@ final class DetailViewController: UIViewController {
         track(Task { [weak self] in
             let image = await ImageLoader.shared.loadImage(from: url)
             guard let self, !Task.isCancelled else { return }
+            // Fade the backdrop up — a full-screen image popping in is the
+            // single most visible flash on the page.
+            self.backdropImageView.alpha = 0
             self.backdropImageView.image = image
+            UIView.animate(withDuration: 0.6, delay: 0,
+                           options: [.curveEaseOut, .allowUserInteraction]) {
+                self.backdropImageView.alpha = 1
+            }
             self.startBackdropKenBurns()
         })
     }
@@ -283,14 +290,18 @@ final class DetailViewController: UIViewController {
         spacer.heightAnchor.constraint(equalToConstant: 460).isActive = true
         contentStack.addArrangedSubview(spacer)
 
-        // Logo or title — scaleAspectFit but constrained so no empty space
+        // Logo / title share a fixed-height zone. The logo arrives async and
+        // used to *replace* the text title in the stack — a different-height
+        // view swapping in reflowed everything below it mid-entrance. The
+        // zone's height never changes; the swap is invisible to layout.
+        let titleZone = UIView()
+        titleZone.translatesAutoresizingMaskIntoConstraints = false
+
         logoImageView.contentMode = .scaleAspectFit
         logoImageView.clipsToBounds = true
         logoImageView.isHidden = true
-        NSLayoutConstraint.activate([
-            logoImageView.heightAnchor.constraint(equalToConstant: 150)
-        ])
-        contentStack.addArrangedSubview(logoImageView)
+        logoImageView.translatesAutoresizingMaskIntoConstraints = false
+        titleZone.addSubview(logoImageView)
 
         titleLabel.text = item.seriesName ?? item.name
         titleLabel.font = AppTheme.font(64, weight: .bold)
@@ -300,9 +311,25 @@ final class DetailViewController: UIViewController {
         titleLabel.layer.shadowRadius = 10
         titleLabel.layer.shadowOpacity = 0.6
         titleLabel.layer.shadowOffset = CGSize(width: 0, height: 3)
-        contentStack.addArrangedSubview(titleLabel)
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        titleZone.addSubview(titleLabel)
 
-        editorialCascadeViews = [logoImageView, titleLabel]
+        NSLayoutConstraint.activate([
+            titleZone.heightAnchor.constraint(equalToConstant: 150),
+
+            logoImageView.leadingAnchor.constraint(equalTo: titleZone.leadingAnchor),
+            logoImageView.bottomAnchor.constraint(equalTo: titleZone.bottomAnchor),
+            logoImageView.heightAnchor.constraint(lessThanOrEqualToConstant: 150),
+
+            titleLabel.leadingAnchor.constraint(equalTo: titleZone.leadingAnchor),
+            titleLabel.bottomAnchor.constraint(equalTo: titleZone.bottomAnchor, constant: -6),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: titleZone.trailingAnchor)
+        ])
+
+        contentStack.addArrangedSubview(titleZone)
+        titleZone.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
+
+        editorialCascadeViews = [titleZone]
 
         // Meta row — text facts stay quiet; certifications sit in hairline
         // chips the way HBO badges them.
@@ -377,6 +404,11 @@ final class DetailViewController: UIViewController {
             editorialCascadeViews.append(wrapper)
         }
 
+        // Hidden from the first frame — the entrance cascade reveals them.
+        // (Hiding them later, at viewDidAppear, let them flash visible for a
+        // frame and then blink out before rising in.)
+        editorialCascadeViews.forEach { $0.alpha = 0 }
+
         // Prepare cast data
         if let people = item.people {
             castMembers = people.filter { $0.type == "Actor" }.prefix(15).map { ($0.name, $0.role, $0.id) }
@@ -396,14 +428,21 @@ final class DetailViewController: UIViewController {
         track(Task { [weak self] in
             let logo = await ImageLoader.shared.loadImage(from: logoURL)
             guard let self, !Task.isCancelled, let logo else { return }
-            self.logoImageView.image = logo
-            self.logoImageView.isHidden = false
-            self.titleLabel.isHidden = true
 
             // Set width based on actual aspect ratio so view fits tightly (no centering gap)
             let aspect = logo.size.width / logo.size.height
             let targetWidth = min(150 * aspect, 560)
             self.logoImageView.widthAnchor.constraint(equalToConstant: targetWidth).isActive = true
+
+            // Cross-dissolve text -> logo inside the fixed title zone.
+            if let zone = self.logoImageView.superview {
+                UIView.transition(with: zone, duration: 0.35,
+                                  options: [.transitionCrossDissolve, .allowUserInteraction]) {
+                    self.logoImageView.image = logo
+                    self.logoImageView.isHidden = false
+                    self.titleLabel.isHidden = true
+                }
+            }
         })
     }
 

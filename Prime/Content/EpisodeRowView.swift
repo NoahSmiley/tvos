@@ -234,9 +234,14 @@ final class EpisodeRowView: UIView {
         }
 
         loadTask = Task {
+            let start = CACurrentMediaTime()
             let url = episode.primaryImageURL ?? episode.backdropImageURL
             let image = await ImageLoader.shared.loadImage(from: url)
-            if !Task.isCancelled { thumbImageView.image = image }
+            if !Task.isCancelled {
+                // Watched rows rest dimmed — fade to that level, not to 1.
+                thumbImageView.setImage(image, loadedIn: CACurrentMediaTime() - start,
+                                        targetAlpha: dim)
+            }
         }
     }
 

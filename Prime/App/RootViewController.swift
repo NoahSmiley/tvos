@@ -151,16 +151,34 @@ final class RootViewController: UIViewController {
         isSidebarExpanded = expanded
         let targetWidth = expanded ? expandedWidth : collapsedWidth
 
-        // Update the constraint before animating; the label/wordmark alphas
-        // ride inside the spring so nothing pops.
+        // Two-phase choreography keeps text from sliding/re-truncating while
+        // the rail resizes: collapsing hides labels FIRST, expanding reveals
+        // them AFTER the width has mostly settled.
         sidebarWidthConstraint.constant = targetWidth
+        sidebarVC.setSidebarExpanded(expanded)
 
-        UIView.animate(withDuration: Motion.standard, delay: 0,
-                       usingSpringWithDamping: 0.85, initialSpringVelocity: 0.3,
-                       options: [.curveEaseOut, .allowUserInteraction]) {
-            self.sidebarVC.setSidebarExpanded(expanded)
-            self.contentDimView.alpha = expanded ? 0.45 : 0
-            self.view.layoutIfNeeded()
+        if expanded {
+            UIView.animate(withDuration: Motion.standard, delay: 0,
+                           usingSpringWithDamping: 0.85, initialSpringVelocity: 0.3,
+                           options: [.curveEaseOut, .allowUserInteraction]) {
+                self.contentDimView.alpha = 0.45
+                self.view.layoutIfNeeded()
+            }
+            UIView.animate(withDuration: 0.22, delay: 0.14,
+                           options: [.allowUserInteraction, .beginFromCurrentState]) {
+                self.sidebarVC.setLabelAlpha(1)
+            }
+        } else {
+            UIView.animate(withDuration: 0.1, delay: 0,
+                           options: [.allowUserInteraction, .beginFromCurrentState]) {
+                self.sidebarVC.setLabelAlpha(0)
+            }
+            UIView.animate(withDuration: Motion.standard, delay: 0.05,
+                           usingSpringWithDamping: 0.85, initialSpringVelocity: 0.3,
+                           options: [.curveEaseOut, .allowUserInteraction]) {
+                self.contentDimView.alpha = 0
+                self.view.layoutIfNeeded()
+            }
         }
     }
 

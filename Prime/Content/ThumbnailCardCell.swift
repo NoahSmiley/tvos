@@ -147,10 +147,11 @@ final class ThumbnailCardCell: UICollectionViewCell {
         loadTask?.cancel()
         thumbImageView.image = nil
         loadTask = Task { [weak self] in
+            let start = CACurrentMediaTime()
             let url = item.backdropImageURL ?? item.primaryImageURL
             let image = await ImageLoader.shared.loadImage(from: url)
             guard let self, !Task.isCancelled else { return }
-            self.thumbImageView.image = image
+            self.thumbImageView.setImage(image, loadedIn: CACurrentMediaTime() - start)
         }
     }
 

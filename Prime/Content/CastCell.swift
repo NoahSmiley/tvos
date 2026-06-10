@@ -54,8 +54,11 @@ final class CastCell: UICollectionViewCell {
         loadTask?.cancel()
         let url = JellyfinAPI.shared.imageURL(itemId: personId, imageType: "Primary", maxWidth: 400)
         loadTask = Task {
+            let start = CACurrentMediaTime()
             let img = await ImageLoader.shared.loadImage(from: url)
-            if !Task.isCancelled { imageView.image = img }
+            if !Task.isCancelled {
+                imageView.setImage(img, loadedIn: CACurrentMediaTime() - start)
+            }
         }
     }
 

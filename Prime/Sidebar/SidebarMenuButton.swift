@@ -99,9 +99,11 @@ final class SidebarMenuButton: UIButton {
         }
     }
 
+    /// Geometry only — label visibility is phased separately by the caller
+    /// (labels hide before the rail narrows and appear after it widens, so
+    /// text never slides or re-truncates onscreen).
     func setExpanded(_ expanded: Bool) {
         isCollapsed = !expanded
-        titleLabel2.alpha = expanded ? 1 : 0
         iconLeadingConstraint.isActive = expanded
         iconCenterXConstraint.isActive = !expanded
         if expanded {
@@ -110,6 +112,10 @@ final class SidebarMenuButton: UIButton {
             NSLayoutConstraint.deactivate(titleConstraints)
         }
         if !isFocused { backgroundColor = .clear }
+    }
+
+    func setLabelAlpha(_ alpha: CGFloat) {
+        titleLabel2.alpha = alpha
     }
 
     // MARK: - Focus

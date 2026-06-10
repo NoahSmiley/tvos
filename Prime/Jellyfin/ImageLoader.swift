@@ -67,6 +67,27 @@ final class ImageLoader {
     }
 }
 
+extension UIImageView {
+    /// Sets the image, fading it in when it arrived over the network rather
+    /// than from cache. A frame-late image popping in reads as jank; a cache
+    /// hit staying instant reads as fast. `elapsed` is the load duration;
+    /// `targetAlpha` supports views that rest below full opacity.
+    func setImage(_ image: UIImage?, loadedIn elapsed: TimeInterval, targetAlpha: CGFloat = 1) {
+        guard let image else { self.image = nil; return }
+        if elapsed > 0.06 {
+            alpha = 0
+            self.image = image
+            UIView.animate(withDuration: 0.28, delay: 0,
+                           options: [.allowUserInteraction, .beginFromCurrentState]) {
+                self.alpha = targetAlpha
+            }
+        } else {
+            self.image = image
+            alpha = targetAlpha
+        }
+    }
+}
+
 // MARK: - Dominant Color Extraction
 
 extension UIImage {
