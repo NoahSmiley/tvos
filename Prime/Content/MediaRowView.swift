@@ -47,6 +47,10 @@ final class MediaRowView: UIView {
         collectionView.backgroundColor = .clear
         collectionView.showsHorizontalScrollIndicator = false
         collectionView.clipsToBounds = false
+        // The row spans the full screen width, so UIKit would silently add the
+        // 60pt overscan safe-area to our inset — shifting every card 60pt
+        // right of the row header. The inset below is the whole margin.
+        collectionView.contentInsetAdjustmentBehavior = .never
         collectionView.contentInset = UIEdgeInsets(top: 0, left: inset, bottom: 0, right: Layout.trailingPadding)
         collectionView.register(MediaCardCell.self, forCellWithReuseIdentifier: Self.posterCellId)
         collectionView.register(ThumbnailCardCell.self, forCellWithReuseIdentifier: Self.thumbCellId)

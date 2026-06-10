@@ -342,9 +342,7 @@ final class LiveTVViewController: UIViewController {
         wrapper.translatesAutoresizingMaskIntoConstraints = false
 
         let label = UILabel()
-        label.text = title
-        label.font = AppTheme.font(30, weight: .semibold)
-        label.textColor = .white
+        label.attributedText = AppTheme.sectionHeader(title)
         label.translatesAutoresizingMaskIntoConstraints = false
         wrapper.addSubview(label)
 
@@ -409,9 +407,7 @@ final class LiveTVViewController: UIViewController {
         wrapper.translatesAutoresizingMaskIntoConstraints = false
 
         let label = UILabel()
-        label.text = "Recently Watched"
-        label.font = AppTheme.font(30, weight: .semibold)
-        label.textColor = .white
+        label.attributedText = AppTheme.sectionHeader("Recently Watched")
         label.translatesAutoresizingMaskIntoConstraints = false
         wrapper.addSubview(label)
 

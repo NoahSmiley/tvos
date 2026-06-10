@@ -79,6 +79,9 @@ final class LibraryViewController: UIViewController {
     private func setupCollectionView() {
         collectionView.backgroundColor = .clear
         collectionView.clipsToBounds = false
+        // Full-width grid: stop UIKit adding the 60pt overscan inset on top of
+        // the section insets, which pushed the grid 60pt right of the header.
+        collectionView.contentInsetAdjustmentBehavior = .never
         collectionView.register(MediaCardCell.self, forCellWithReuseIdentifier: "MediaCell")
         collectionView.dataSource = self
         collectionView.delegate = self
