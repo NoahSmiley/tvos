@@ -132,6 +132,29 @@ final class SettingsViewController: UIViewController {
                    value: PrimeConfig.shared.isXtreamConfigured ? "Active" : "Inactive",
                    color: PrimeConfig.shared.isXtreamConfigured ? AppTheme.statusOk : AppTheme.error,
                    to: infoStack)
+
+        addSpacer(to: infoStack)
+
+        // Answers "is the new build actually on this box?" at a glance.
+        addSectionHeader("About", to: infoStack)
+        addInfoRow("Version", value: Self.versionString, to: infoStack)
+        addInfoRow("Built", value: Self.buildDateString, to: infoStack)
+    }
+
+    private static var versionString: String {
+        let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        let b = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        return "\(v) (\(b))"
+    }
+
+    /// The executable's modification date IS the compile time.
+    private static var buildDateString: String {
+        guard let url = Bundle.main.executableURL,
+              let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let date = attrs[.modificationDate] as? Date else { return "Unknown" }
+        let f = DateFormatter()
+        f.dateFormat = "MMM d, h:mm a"
+        return f.string(from: date)
     }
 
     private func makeSettingButton(title: String, action: Selector) -> UIButton {

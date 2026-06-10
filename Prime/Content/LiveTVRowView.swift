@@ -1,0 +1,131 @@
+import UIKit
+
+/// One Live TV shelf: section header, channel count, and a horizontal
+/// collection view of channel cards. Cell reuse keeps only the visible
+/// cards alive — the page used to instantiate every card in every section
+/// up front (~800 views, each fetching its logo at init).
+final class LiveTVRowView: UIView {
+
+    var onSelect: ((XtreamStream) -> Void)?
+
+    private let titleLabel = UILabel()
+    private let countLabel = UILabel()
+    private let collectionView: UICollectionView
+
+    private var entries: [(stream: XtreamStream, cleanName: String)] = []
+    private var fallbackIcons: [Int: URL] = [:]
+    /// Program data for this row's streams — applied to visible cells when
+    /// it arrives, and to recycled cells at configure time.
+    private var epg: [Int: XtreamEPGEntry] = [:]
+    private var streamIds = Set<Int>()
+
+    init(title: String, showsCount: Bool = true) {
+        let layout = UICollectionViewFlowLayout()
+        layout.scrollDirection = .horizontal
+        layout.itemSize = CGSize(width: 280, height: 240)
+        layout.minimumInteritemSpacing = 36
+        layout.minimumLineSpacing = 36
+        collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
+
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        titleLabel.attributedText = AppTheme.sectionHeader(title)
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(titleLabel)
+
+        countLabel.font = AppTheme.font(20)
+        countLabel.textColor = UIColor(white: 0.4, alpha: 1)
+        countLabel.isHidden = !showsCount
+        countLabel.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(countLabel)
+
+        collectionView.backgroundColor = .clear
+        collectionView.showsHorizontalScrollIndicator = false
+        collectionView.clipsToBounds = false
+        // Full-width row: stop UIKit stacking the overscan inset on ours.
+        collectionView.contentInsetAdjustmentBehavior = .never
+        collectionView.contentInset = UIEdgeInsets(top: 0, left: Layout.screenPadding,
+                                                   bottom: 0, right: Layout.trailingPadding)
+        collectionView.register(LiveTVChannelCell.self,
+                                forCellWithReuseIdentifier: LiveTVChannelCell.reuseId)
+        collectionView.dataSource = self
+        collectionView.delegate = self
+        collectionView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(collectionView)
+
+        NSLayoutConstraint.activate([
+            titleLabel.topAnchor.constraint(equalTo: topAnchor),
+            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Layout.screenPadding),
+            countLabel.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 12),
+            countLabel.bottomAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: -2),
+
+            collectionView.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 16),
+            collectionView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            collectionView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            collectionView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            collectionView.heightAnchor.constraint(equalToConstant: 260)
+        ])
+
+        // Reachable by vertical moves from any horizontal position.
+        addRowFocusGuide(over: collectionView, preferring: [collectionView])
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// Replaces the row's channels. Clean names are computed once here, not
+    /// per cell dequeue.
+    func setStreams(_ streams: [XtreamStream], fallbackIcons: [Int: URL]) {
+        self.fallbackIcons = fallbackIcons
+        entries = streams.map { ($0, ChannelNames.clean($0.name)) }
+        streamIds = Set(streams.map(\.streamId))
+        countLabel.text = "\(streams.count) channels"
+        collectionView.reloadData()
+    }
+
+    /// Merge arriving program data; update any visible cells it names.
+    /// Off-screen cells pick it up from `epg` when they're configured.
+    func applyEPG(_ delta: [Int: XtreamEPGEntry]) {
+        var touched = false
+        for (id, entry) in delta where streamIds.contains(id) {
+            epg[id] = entry
+            touched = true
+        }
+        guard touched else { return }
+        for cell in collectionView.visibleCells {
+            guard let cell = cell as? LiveTVChannelCell,
+                  let entry = delta[cell.streamId] else { continue }
+            cell.applyProgram(entry)
+        }
+    }
+
+    var firstCard: UIView? {
+        collectionView.cellForItem(at: IndexPath(item: 0, section: 0))
+    }
+}
+
+extension LiveTVRowView: UICollectionViewDataSource, UICollectionViewDelegate {
+
+    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
+        entries.count
+    }
+
+    func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+        let cell = collectionView.dequeueReusableCell(
+            withReuseIdentifier: LiveTVChannelCell.reuseId, for: indexPath) as! LiveTVChannelCell
+        let entry = entries[indexPath.item]
+        cell.configure(stream: entry.stream, cleanName: entry.cleanName,
+                       fallbackIconURL: fallbackIcons[entry.stream.streamId],
+                       program: epg[entry.stream.streamId])
+        return cell
+    }
+
+    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        onSelect?(entries[indexPath.item].stream)
+    }
+
+    /// Entering the row from another row always starts at the first card.
+    func indexPathForPreferredFocusedView(in collectionView: UICollectionView) -> IndexPath? {
+        entries.isEmpty ? nil : IndexPath(item: 0, section: 0)
+    }
+}
