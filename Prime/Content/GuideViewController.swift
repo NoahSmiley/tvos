@@ -32,7 +32,7 @@ final class GuideViewController: UIViewController {
     private let rulerScroll = UIScrollView()
     private let rulerContent = UIView()
     private let nowLine = UIView()
-    private var masterOffset: CGFloat = 0
+    private var masterOffset: CGFloat = 90 * GuideViewController.scale
     private var nowLineTimer: Timer?
 
     init(sections: [(name: String, streams: [XtreamStream])],
@@ -44,13 +44,11 @@ final class GuideViewController: UIViewController {
         self.onPlayLive = onPlayLive
         self.onPlayTimeshift = onPlayTimeshift
 
-        // Align to the previous half hour for a clean ruler.
-        let now = Date()
-        let cal = Calendar.current
-        let minute = cal.component(.minute, from: now)
-        let aligned = cal.date(byAdding: .minute, value: -(minute % 30), to: now).map {
-            cal.date(bySetting: .second, value: 0, of: $0) ?? $0
-        } ?? now
+        // Align to the previous half hour for a clean ruler. (Floor the raw
+        // epoch: Calendar's bySetting(.second) searches FORWARD and shifted
+        // every ruler mark a minute late.)
+        let aligned = Date(timeIntervalSinceReferenceDate:
+            floor(Date().timeIntervalSinceReferenceDate / 1800) * 1800)
         windowStart = aligned.addingTimeInterval(-2 * 3600)
         windowEnd = aligned.addingTimeInterval(10 * 3600)
 
@@ -79,10 +77,29 @@ final class GuideViewController: UIViewController {
         nowLineTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             self?.positionNowLine()
         }
+
+        // On providers without xmltv, guide data trickles in from the paced
+        // per-channel sweep AFTER the grid is built. Refill empty rows for
+        // the first couple of minutes (never the row the user is focused on).
+        var refreshes = 0
+        Timer.scheduledTimer(withTimeInterval: 12, repeats: true) { [weak self] timer in
+            guard let self else { timer.invalidate(); return }
+            refreshes += 1
+            if refreshes > 10 { timer.invalidate(); return }
+            let stale = self.collectionView.indexPathsForVisibleItems.filter { path in
+                guard path.item < self.channels.count else { return false }
+                guard let cell = self.collectionView.cellForItem(at: path),
+                      !cell.containsFocusedView else { return false }
+                let id = self.channels[path.item].stream.streamId
+                return cell.tag == 0 && !EPGStore.shared.programs(forStream: id).isEmpty
+            }
+            if !stale.isEmpty { self.collectionView.reloadItems(at: stale) }
+        }
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        rulerScroll.contentOffset = CGPoint(x: masterOffset, y: 0)
         positionNowLine()
     }
 
@@ -293,6 +310,7 @@ extension GuideViewController: UICollectionViewDataSource, UICollectionViewDeleg
                        fallbackIcon: fallbackIcons[channel.stream.streamId],
                        programs: programs, windowStart: windowStart, windowEnd: windowEnd,
                        timeOffset: masterOffset)
+        cell.tag = programs.isEmpty ? 0 : 1
         cell.onBlockFocused = { [weak self] start in self?.focusMoved(toBlockAt: start) }
         cell.onBlockSelected = { [weak self] stream, program in self?.blockSelected(stream: stream, program: program) }
         return cell
@@ -441,6 +459,7 @@ private final class GuideRowCell: UICollectionViewCell {
 
         blockScroll.layoutIfNeeded()
         blockScroll.contentOffset = CGPoint(x: timeOffset, y: 0)
+        floatTitles(at: timeOffset)
     }
 
     private func wire(_ block: GuideBlockButton) {
@@ -450,6 +469,16 @@ private final class GuideRowCell: UICollectionViewCell {
 
     func setTimeOffset(_ offset: CGFloat) {
         blockScroll.contentOffset = CGPoint(x: offset, y: 0)
+        floatTitles(at: offset)
+    }
+
+    /// Keeps each block's text readable while its left edge is scrolled
+    /// offscreen — the YouTube TV "pinned title" behavior. Without this,
+    /// long blocks (and the no-data fallback) showed as blank slabs.
+    private func floatTitles(at offset: CGFloat) {
+        for case let block as GuideBlockButton in blockContent.subviews {
+            block.setTitleInset(max(0, offset - block.frame.minX))
+        }
     }
 
     override func prepareForReuse() {
@@ -469,6 +498,8 @@ private final class GuideBlockButton: UIButton {
     private let program: LiveProgram?
     private let stream: XtreamStream
     private let progressFill = UIView()
+    private var titleLeading: NSLayoutConstraint?
+    private var timeLeading: NSLayoutConstraint?
 
     init(program: LiveProgram?, stream: XtreamStream) {
         self.program = program
@@ -512,11 +543,15 @@ private final class GuideBlockButton: UIButton {
         time.translatesAutoresizingMaskIntoConstraints = false
         addSubview(time)
 
+        let titleLead = title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16)
+        let timeLead = time.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16)
+        titleLeading = titleLead
+        timeLeading = timeLead
         NSLayoutConstraint.activate([
-            title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
+            titleLead,
             title.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12),
             title.topAnchor.constraint(equalTo: topAnchor, constant: 18),
-            time.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
+            timeLead,
             time.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 4)
         ])
 
@@ -524,6 +559,11 @@ private final class GuideBlockButton: UIButton {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    func setTitleInset(_ inset: CGFloat) {
+        titleLeading?.constant = 16 + inset
+        timeLeading?.constant = 16 + inset
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()

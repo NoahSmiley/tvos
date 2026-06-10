@@ -46,6 +46,14 @@ final class LiveSearchResultsViewController: UIViewController {
         stack.translatesAutoresizingMaskIntoConstraints = false
         scroll.addSubview(stack)
 
+        if hits.isEmpty {
+            let empty = UILabel()
+            empty.text = "No programs found. Guide data may still be loading — try again in a minute."
+            empty.font = AppTheme.font(24)
+            empty.textColor = UIColor(white: 0.5, alpha: 1)
+            empty.numberOfLines = 0
+            stack.addArrangedSubview(empty)
+        }
         for hit in hits.prefix(40) {
             stack.addArrangedSubview(makeRow(hit))
         }

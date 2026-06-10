@@ -215,6 +215,10 @@ final class LiveTVViewController: UIViewController {
             guideButton.centerYAnchor.constraint(equalTo: headerRow.centerYAnchor),
             guideButton.heightAnchor.constraint(equalToConstant: 50)
         ])
+        // Pressing up from the billboard's Watch button (far left) must reach
+        // these pills (far right) — outside the focus engine's cone. The
+        // band guide catches any upward search and routes it here.
+        headerRow.addRowFocusGuide(over: headerRow, preferring: [guideButton])
         contentStack.addArrangedSubview(headerRow)
 
         hero.isHidden = true
@@ -362,6 +366,10 @@ final class LiveTVViewController: UIViewController {
 
                 // Step 4: Load EPG for all channels
                 loadEPGForAllChannels()
+
+                #if DEBUG
+                applyDebugHooks()
+                #endif
             } catch {
                 Log.error(.liveTV, "loadAllData: \(error)")
                 removeSkeleton()
@@ -646,6 +654,42 @@ final class LiveTVViewController: UIViewController {
     }
 
     // MARK: - Actions
+
+    #if DEBUG
+    /// Audit doors for the simulator (whose key routing is unreliable):
+    /// SIMCTL_CHILD_PRIME_SEED_FAVORITES=1, PRIME_BOOT_GUIDE=1,
+    /// PRIME_BOOT_QUERY=<text>.
+    private func applyDebugHooks() {
+        let env = ProcessInfo.processInfo.environment
+        if env["PRIME_SEED_FAVORITES"] != nil, LiveFavorites.load().isEmpty {
+            for stream in (categorySections.first?.streams.prefix(4) ?? []) {
+                LiveFavorites.toggle(stream)
+            }
+        }
+        if env["PRIME_BOOT_GUIDE"] != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+                self?.guideTapped()
+            }
+        }
+        if let q = env["PRIME_BOOT_QUERY"] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 75) { [weak self] in
+                guard let self else { return }
+                let hits = EPGStore.shared.searchPrograms(query: q)
+                let results = LiveSearchResultsViewController(
+                    query: q,
+                    hits: hits.compactMap { hit in
+                        self.resolveStream(hit.streamId).map { ($0, hit.program) }
+                    },
+                    onPlayLive: { [weak self] stream in self?.playStream(stream) },
+                    onPlayTimeshift: { [weak self] stream, program in
+                        self?.playTimeshift(stream, program: program)
+                    }
+                )
+                (self.parent as? RootViewController)?.showDetail(results)
+            }
+        }
+    }
+    #endif
 
     private func resolveStream(_ streamId: Int) -> XtreamStream? {
         allStreamsCache[streamId]
