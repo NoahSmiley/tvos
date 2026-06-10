@@ -442,9 +442,23 @@ final class RootViewController: UIViewController {
             if hadClearBackground {
                 newVC.view.backgroundColor = .clear
             }
+            guard let self else { return }
+
+            // If the handoff wanted focus in the page but nothing there was
+            // focusable yet (fresh tab, data still loading), focus is
+            // stranded on the rail. Re-run the update now that the page has
+            // had the whole dissolve to populate. Gated on stranded focus
+            // only — never yanks focus the user has already moved.
+            if !self.focusIsInSidebar,
+               let focused = UIFocusSystem(for: self)?.focusedItem as? UIView,
+               focused.isDescendant(of: self.sidebarVC.view) {
+                self.setNeedsFocusUpdate()
+                self.updateFocusIfNeeded()
+            }
+
             // Settle the departed page the moment it is fully covered —
             // never earlier (visible pop) and never later (lingering bleed).
-            guard let self, let oldVC, oldVC !== newVC else { return }
+            guard let oldVC, oldVC !== newVC else { return }
             // Rapid re-navigation can make it current again — never tear
             // down the active page.
             guard oldVC !== self.currentContentVC else {
@@ -513,6 +527,9 @@ final class RootViewController: UIViewController {
         for press in presses where press.type == .menu {
             if focusIsInSidebar {
                 // Rail is open: Back closes it and returns to the page.
+                // Suppress re-expansion in case the handoff bounces through
+                // a rail button before settling in content.
+                suppressSidebarExpand = true
                 animateSidebar(expanded: false)
                 focusIsInSidebar = false
                 setNeedsFocusUpdate()
@@ -544,6 +561,12 @@ extension RootViewController: SidebarDelegate {
     /// engine treats as occluded — movements silently died.
     func sidebarDidSelectDestination(_ destination: SidebarDestination) {
         navigateTo(destination)
+        // A first-visit tab may have nothing focusable yet (its data is still
+        // loading), so the focus handoff below can strand focus inside the
+        // rail — and any sidebar-internal focus change would then hit the
+        // expand branch in didUpdateFocus and visibly bounce the rail back
+        // open. Suppress expansion until focus actually reaches content.
+        suppressSidebarExpand = true
         animateSidebar(expanded: false)
         focusIsInSidebar = false
         setNeedsFocusUpdate()
