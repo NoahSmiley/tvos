@@ -49,6 +49,13 @@ final class EpisodeRowView: UIView {
         // Thumbnail
         thumbImageView.contentMode = .scaleAspectFill
         thumbImageView.clipsToBounds = true
+        // The source still's natural size must have ZERO say in layout —
+        // image views resist compression at 750 by default, which let big
+        // source images out-vote the 320x180 spec per-row.
+        thumbImageView.setContentHuggingPriority(UILayoutPriority(1), for: .horizontal)
+        thumbImageView.setContentHuggingPriority(UILayoutPriority(1), for: .vertical)
+        thumbImageView.setContentCompressionResistancePriority(UILayoutPriority(1), for: .horizontal)
+        thumbImageView.setContentCompressionResistancePriority(UILayoutPriority(1), for: .vertical)
         thumbImageView.layer.cornerRadius = 10
         thumbImageView.layer.cornerCurve = .continuous
         thumbImageView.backgroundColor = UIColor(white: 0.12, alpha: 1)

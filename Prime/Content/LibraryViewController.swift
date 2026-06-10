@@ -281,10 +281,11 @@ extension LibraryViewController: UICollectionViewDataSource, UICollectionViewDel
         let fade = max(0, 1 - scrollView.contentOffset.y / 80)
         headerLabel.alpha = fade
         subtitleLabel.alpha = fade
-        // The wash belongs to the resting state; deep in the grid it would
-        // sit under unrelated rows.
+        // The wash follows the focused title at ANY scroll depth — it dims
+        // to an ambient floor rather than vanishing (fading it out entirely
+        // made it pointless one row in).
         backdropView.alpha = backdropView.image == nil ? 0
-            : max(0, 1 - scrollView.contentOffset.y / 320)
+            : max(0.3, 1 - scrollView.contentOffset.y / 480)
     }
 
     func collectionView(_ collectionView: UICollectionView,
