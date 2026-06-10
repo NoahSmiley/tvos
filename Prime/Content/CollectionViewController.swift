@@ -82,17 +82,24 @@ final class CollectionViewController: UIViewController {
         bottomGradient.locations = [0.0, 0.5, 1.0]
         backdropImageView.layer.addSublayer(bottomGradient)
 
-        // Load backdrop
+        // Load backdrop — fades up like the movie/series pages instead of
+        // popping in fully formed.
         let url = JellyfinAPI.shared.imageURL(itemId: item.id, imageType: "Backdrop", maxWidth: 1920)
         track(Task { [weak self] in
             let image = await ImageLoader.shared.loadImage(from: url)
             guard let self, !Task.isCancelled else { return }
+            self.backdropImageView.alpha = 0
             self.backdropImageView.image = image
-
-            // Extract dominant color for theming
-            if let color = image?.dominantColor {
-                self.tintOverlay.backgroundColor = color
+            UIView.animate(withDuration: 0.6, delay: 0,
+                           options: [.curveEaseOut, .allowUserInteraction]) {
+                self.backdropImageView.alpha = 1
             }
+
+            // Extract dominant color for theming — pixel walk off-main.
+            guard let image else { return }
+            let color = await Task.detached(priority: .utility) { image.dominantColor }.value
+            guard !Task.isCancelled, let color else { return }
+            self.tintOverlay.backgroundColor = color
         })
     }
 
