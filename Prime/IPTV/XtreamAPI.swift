@@ -11,9 +11,19 @@ final class XtreamAPI {
     private var username: String { PrimeConfig.shared.xtreamUsername }
     private var password: String { PrimeConfig.shared.xtreamPassword }
 
-    // EPG cache: streamId -> (entries, fetchTime)
+    // EPG cache: streamId -> (entries, fetchTime). Read/written from
+    // task-group children running in parallel, so all access goes through
+    // `cacheLock` — unsynchronized Dictionary mutation is undefined behavior.
     private var epgCache: [Int: (entries: [XtreamEPGEntry], fetched: Date)] = [:]
     private let epgCacheDuration: TimeInterval = 300 // 5 minutes
+
+    // Channel lists change ~daily; Home (recents) and the Live TV tab both
+    // want them, often seconds apart. Key "" = the uncategorized full list.
+    private var streamsCache: [String: (streams: [XtreamStream], fetched: Date)] = [:]
+    private var categoriesCache: (categories: [XtreamCategory], fetched: Date)?
+    private let listCacheDuration: TimeInterval = 15 * 60
+
+    private let cacheLock = NSLock()
 
     private init() {
         let config = URLSessionConfiguration.default
@@ -71,15 +81,34 @@ final class XtreamAPI {
     // MARK: - Categories
 
     func getCategories() async throws -> [XtreamCategory] {
+        cacheLock.lock()
+        let cached = categoriesCache
+        cacheLock.unlock()
+        if let cached, Date().timeIntervalSince(cached.fetched) < listCacheDuration {
+            return cached.categories
+        }
+
         guard let url = apiURL(action: "get_live_categories") else {
             throw XtreamError.invalidURL
         }
-        return try await request(url)
+        let categories: [XtreamCategory] = try await request(url)
+        cacheLock.lock()
+        categoriesCache = (categories, Date())
+        cacheLock.unlock()
+        return categories
     }
 
     // MARK: - Live Streams
 
     func getLiveStreams(categoryId: String? = nil) async throws -> [XtreamStream] {
+        let cacheKey = categoryId ?? ""
+        cacheLock.lock()
+        let cached = streamsCache[cacheKey]
+        cacheLock.unlock()
+        if let cached, Date().timeIntervalSince(cached.fetched) < listCacheDuration {
+            return cached.streams
+        }
+
         var extraParams: [URLQueryItem] = []
         if let categoryId {
             extraParams.append(URLQueryItem(name: "category_id", value: categoryId))
@@ -88,7 +117,11 @@ final class XtreamAPI {
         guard let url = apiURL(action: "get_live_streams", extraParams: extraParams) else {
             throw XtreamError.invalidURL
         }
-        return try await request(url)
+        let streams: [XtreamStream] = try await request(url)
+        cacheLock.lock()
+        streamsCache[cacheKey] = (streams, Date())
+        cacheLock.unlock()
+        return streams
     }
 
     // MARK: - EPG
@@ -109,14 +142,18 @@ final class XtreamAPI {
 
     /// Gets EPG with caching
     func getCachedEPG(streamId: Int) async -> [XtreamEPGEntry] {
-        // Check cache
-        if let cached = epgCache[streamId], Date().timeIntervalSince(cached.fetched) < epgCacheDuration {
+        cacheLock.lock()
+        let cached = epgCache[streamId]
+        cacheLock.unlock()
+        if let cached, Date().timeIntervalSince(cached.fetched) < epgCacheDuration {
             return cached.entries
         }
 
         do {
             let entries = try await getEPG(streamId: streamId)
+            cacheLock.lock()
             epgCache[streamId] = (entries, Date())
+            cacheLock.unlock()
             return entries
         } catch {
             // Empty result still degrades gracefully (UI shows "Live"), but log
@@ -139,18 +176,21 @@ final class XtreamAPI {
     }
 
     /// Fetches current programs for many streams in parallel batches.
-    /// `onBatch` is called on the main actor after each batch with the cumulative map.
+    /// `onBatch` is called on the main actor after each batch with ONLY that
+    /// batch's results — never the cumulative map. Callers apply each delta
+    /// to the cards it names; re-broadcasting the whole map made EPG load
+    /// O(cards × batches) across the page.
     func fetchCurrentPrograms(
         streamIds: [Int],
         batchSize: Int = 10,
         onBatch: @MainActor @escaping ([Int: XtreamEPGEntry]) -> Void
     ) async {
-        var cache: [Int: XtreamEPGEntry] = [:]
         for start in stride(from: 0, to: streamIds.count, by: batchSize) {
             if Task.isCancelled { return }
             let end = min(start + batchSize, streamIds.count)
             let batch = Array(streamIds[start..<end])
 
+            var delta: [Int: XtreamEPGEntry] = [:]
             await withTaskGroup(of: (Int, XtreamEPGEntry?).self) { group in
                 for id in batch {
                     group.addTask {
@@ -159,21 +199,30 @@ final class XtreamAPI {
                     }
                 }
                 for await (id, program) in group {
-                    if let program { cache[id] = program }
+                    if let program { delta[id] = program }
                 }
             }
 
             if Task.isCancelled { return }
-            let snapshot = cache
-            await onBatch(snapshot)
+            if !delta.isEmpty { await onBatch(delta) }
         }
     }
 
-    /// EPG timestamps are in UTC
-    private static let epgDateFormatter: DateFormatter = {
+    /// EPG timestamps are in UTC. Shared app-wide — DateFormatter construction
+    /// is expensive and these get hit per card per EPG update.
+    static let epgDateFormatter: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd HH:mm:ss"
         f.timeZone = TimeZone(identifier: "UTC")
+        return f
+    }()
+
+    /// "8:30pm" — the card-facing rendering of EPG start times.
+    static let epgDisplayFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "h:mma"
+        f.amSymbol = "am"
+        f.pmSymbol = "pm"
         return f
     }()
 
@@ -183,5 +232,109 @@ final class XtreamAPI {
         var components = URLComponents(string: baseURL)
         components?.path = "/live/\(username)/\(password)/\(streamId).m3u8"
         return components?.url
+    }
+}
+
+// MARK: - Recent Channels
+
+/// Snapshots of recently played channels (name/id/icon), persisted so Home
+/// can render its Live TV row instantly — without downloading the provider's
+/// entire stream list (commonly thousands of entries) just to resolve ten ids.
+enum RecentChannels {
+
+    private static let maxCount = 10
+
+    static func record(_ stream: XtreamStream) {
+        var streams = load().filter { $0.streamId != stream.streamId }
+        streams.insert(stream, at: 0)
+        streams = Array(streams.prefix(maxCount))
+        if let data = try? JSONEncoder().encode(streams) {
+            UserDefaults.standard.set(data, forKey: PrimeKeys.recentChannelData)
+        }
+        // The id list stays in sync for anything keying off bare ids.
+        UserDefaults.standard.set(streams.map(\.streamId), forKey: PrimeKeys.recentChannels)
+    }
+
+    static func load() -> [XtreamStream] {
+        guard let data = UserDefaults.standard.data(forKey: PrimeKeys.recentChannelData),
+              let streams = try? JSONDecoder().decode([XtreamStream].self, from: data) else { return [] }
+        return streams
+    }
+}
+
+// MARK: - Channel Names
+
+/// Channel-name cleanup shared by Home and Live TV — provider names carry
+/// "US| " prefixes, quality suffixes, and unicode superscript junk. The
+/// character sets and acronym tables are built once; these run for every
+/// card on every page build.
+enum ChannelNames {
+
+    private static let junkChars = CharacterSet(charactersIn: "ᴴᴰᴿᴬᵂ⁶⁰ᶠᵖˢᶜᶦᵗʸ")
+    private static let acronyms: Set<String> = [
+        "ESPN", "NBC", "CBS", "ABC", "FOX", "CNN", "MSNBC", "TNT",
+        "TBS", "AMC", "BET", "MTV", "VH1", "USA", "HGTV", "NESN",
+        "CNBC", "CSPAN", "BBC", "HBO", "MAX", "FX", "FXX", "SEC"
+    ]
+    private static let baseTags = [
+        " UHD/4K+", " UHD/4K", " UHD", " 4K+", " 4K", " FHD", " HD",
+        " SD", " WEST", " EAST", " PLUS", " (bk)", " (EVENT ONLY)", " N (ES)"
+    ]
+
+    /// Display name: prefix/suffix/junk stripped, title-cased.
+    static func clean(_ name: String) -> String {
+        var clean = name
+        // Remove country prefix
+        if let pipeRange = clean.range(of: "| ") {
+            let prefix = String(clean[clean.startIndex..<pipeRange.lowerBound])
+            if prefix.count <= 4 { clean = String(clean[pipeRange.upperBound...]) }
+        }
+        if let pipeRange = clean.range(of: "|") {
+            let prefix = String(clean[clean.startIndex..<pipeRange.lowerBound]).trimmingCharacters(in: .whitespaces)
+            if prefix.count <= 4 && prefix == prefix.uppercased() {
+                clean = String(clean[pipeRange.upperBound...]).trimmingCharacters(in: .whitespaces)
+            }
+        }
+        // Strip quality suffixes
+        for suffix in [" UHD", " FHD", " HD", " SD"] {
+            if clean.uppercased().hasSuffix(suffix) {
+                clean = String(clean.dropLast(suffix.count))
+            }
+        }
+        clean = String(clean.unicodeScalars.filter { !junkChars.contains($0) })
+        clean = clean.trimmingCharacters(in: .whitespaces)
+        while clean.hasSuffix("-") || clean.hasSuffix(" -") {
+            clean = String(clean.dropLast()).trimmingCharacters(in: .whitespaces)
+        }
+        return titleCase(clean.isEmpty ? name : clean)
+    }
+
+    /// Grouping key: variants of the same channel ("ESPN HD", "ESPN 4K",
+    /// "ESPN WEST") collapse to one base name.
+    static func base(_ name: String) -> String {
+        var clean = name
+        if let pipeRange = clean.range(of: "| ") {
+            let prefix = String(clean[clean.startIndex..<pipeRange.lowerBound])
+            if prefix.count <= 4 { clean = String(clean[pipeRange.upperBound...]) }
+        }
+        for tag in baseTags {
+            clean = clean.replacingOccurrences(of: tag, with: "", options: .caseInsensitive)
+        }
+        clean = String(clean.unicodeScalars.filter { !junkChars.contains($0) })
+        clean = clean.trimmingCharacters(in: .whitespaces)
+        while clean.hasSuffix("-") || clean.hasSuffix("/") {
+            clean = String(clean.dropLast()).trimmingCharacters(in: .whitespaces)
+        }
+        return clean.isEmpty ? name : clean
+    }
+
+    private static func titleCase(_ str: String) -> String {
+        guard str == str.uppercased(), str.count > 3 else { return str }
+        return str.split(separator: " ").map { word in
+            let w = String(word)
+            if w.count <= 3 || acronyms.contains(w) { return w }
+            if w.count <= 4 && w.rangeOfCharacter(from: .decimalDigits) != nil { return w }
+            return w.prefix(1).uppercased() + w.dropFirst().lowercased()
+        }.joined(separator: " ")
     }
 }

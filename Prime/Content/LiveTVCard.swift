@@ -3,7 +3,6 @@ import UIKit
 final class LiveTVCard: UIButton {
 
     var onSelect: (() -> Void)?
-    var onFavorite: (() -> Void)?
 
     let streamId: Int
     private let cleanName: String
@@ -21,7 +20,10 @@ final class LiveTVCard: UIButton {
 
     private let gradientLayer = CAGradientLayer()
 
-    init(stream: XtreamStream, cleanName: String, allStreamsCache: [Int: XtreamStream]) {
+    /// `fallbackIconURL` replaces the old per-card scan over the entire
+    /// stream catalog: callers resolve generic-icon fallbacks once, off the
+    /// main thread, and hand each card its answer.
+    init(stream: XtreamStream, cleanName: String, fallbackIconURL: URL? = nil) {
         self.streamId = stream.streamId
         self.cleanName = cleanName
         super.init(frame: .zero)
@@ -127,13 +129,7 @@ final class LiveTVCard: UIButton {
         let isGenericIcon = iconStr.lowercased().contains("/4k.png")
 
         if isGenericIcon {
-            let searchName = cleanName.uppercased()
-            if let match = allStreamsCache.values.first(where: { s in
-                let n = s.name.uppercased()
-                return n.contains(searchName) && !n.hasPrefix("4K|") && s.streamIcon != nil && !s.streamIcon!.lowercased().contains("/4k.png")
-            }), let url = URL(string: match.streamIcon!) {
-                loadLogo(url)
-            }
+            if let fallbackIconURL { loadLogo(fallbackIconURL) }
         } else if !iconStr.isEmpty, let url = URL(string: iconStr) {
             loadLogo(url)
         }
@@ -143,14 +139,21 @@ final class LiveTVCard: UIButton {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    /// Cards are torn down wholesale when the page rebuilds — without this,
+    /// hundreds of discarded cards stay alive until their downloads finish.
+    func cancelLoad() {
+        loadTask?.cancel()
+        loadTask = nil
+    }
+
     private func loadLogo(_ url: URL) {
-        loadTask = Task {
+        loadTask = Task { [weak self] in
             let img = await ImageLoader.shared.loadImage(from: url)
-            if !Task.isCancelled, let img {
-                // Pixel analysis decodes the bitmap — keep it off the main actor.
-                let (isDark, dominant) = await Task.detached(priority: .utility) {
-                    (img.isDark, img.dominantColor)
-                }.value
+            if !Task.isCancelled, let self, let img {
+                // Pixel analysis decodes the bitmap — off-main, and memoized
+                // per logo URL (the same channels reappear on every rebuild).
+                let (isDark, dominant) = await ImageLoader.cachedLogoAnalysis(
+                    for: img, key: url.absoluteString)
                 guard !Task.isCancelled else { return }
 
                 // Very dark logos render white via template mode
@@ -170,6 +173,10 @@ final class LiveTVCard: UIButton {
         }
     }
 
+    /// One-line description of the current program, e.g. "8:30pm | 42m left".
+    /// Uses the shared static formatters — this runs for every card on every
+    /// EPG batch, and DateFormatter construction is expensive.
+
     /// Called by the VC after batch EPG load completes
     func updateEPG(from cache: [Int: XtreamEPGEntry]) {
         guard let program = cache[streamId] else { return }
@@ -180,15 +187,8 @@ final class LiveTVCard: UIButton {
 
         // Build info line
         var infoParts: [String] = []
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        formatter.timeZone = TimeZone(identifier: "UTC")
-        if let startDate = formatter.date(from: program.start) {
-            let displayFmt = DateFormatter()
-            displayFmt.dateFormat = "h:mma"
-            displayFmt.amSymbol = "am"
-            displayFmt.pmSymbol = "pm"
-            infoParts.append(displayFmt.string(from: startDate))
+        if let startDate = XtreamAPI.epgDateFormatter.date(from: program.start) {
+            infoParts.append(XtreamAPI.epgDisplayFormatter.string(from: startDate))
         }
         if let mins = program.minutesRemaining {
             infoParts.append("\(mins)m left")
@@ -196,8 +196,8 @@ final class LiveTVCard: UIButton {
         programInfoLabel.text = infoParts.joined(separator: " | ")
 
         // Elapsed bar along the card's bottom edge.
-        if let startDate = formatter.date(from: program.start),
-           let endDate = formatter.date(from: program.end),
+        if let startDate = XtreamAPI.epgDateFormatter.date(from: program.start),
+           let endDate = XtreamAPI.epgDateFormatter.date(from: program.end),
            endDate > startDate {
             let elapsed = Date().timeIntervalSince(startDate)
             let total = endDate.timeIntervalSince(startDate)
@@ -214,17 +214,13 @@ final class LiveTVCard: UIButton {
 
     @objc private func tapped() { onSelect?() }
 
-    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        for press in presses {
-            if press.type == .playPause { onFavorite?(); return }
-        }
-        super.pressesBegan(presses, with: event)
-    }
-
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         coordinator.addCoordinatedAnimations({
             if self.isFocused {
                 self.transform = CGAffineTransform(scaleX: 1.06, y: 1.06)
+                // Explicit path — alpha-derived shadows re-render every frame
+                // of the focus animation.
+                self.layer.shadowPath = UIBezierPath(roundedRect: self.bounds, cornerRadius: 14).cgPath
                 self.layer.shadowColor = UIColor.white.cgColor
                 self.layer.shadowOpacity = 0.2
                 self.layer.shadowRadius = 16

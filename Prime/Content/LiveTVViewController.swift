@@ -20,19 +20,31 @@ final class LiveTVViewController: UIViewController {
 
     private var categorySections: [(name: String, streams: [XtreamStream])] = []
     private var allStreamsCache: [Int: XtreamStream] = [:]
+    /// Pre-resolved logos for channels whose own icon is the provider's
+    /// generic placeholder — computed once per data load, off the main
+    /// thread (was an O(catalog) scan per card, per rebuild).
+    private var fallbackIcons: [Int: URL] = [:]
     private var skeletonView: UIView?
     private var searchQuery = ""
-    private var epgCache: [Int: XtreamEPGEntry] = [:] // streamId -> current program
+
+    /// streamId -> current program, merged from EPG batch deltas. Survives
+    /// rebuilds: freshly built cards get it re-applied immediately instead
+    /// of reverting to bare channel names (the old write-only-cache bug).
+    private var epgCache: [Int: XtreamEPGEntry] = [:]
     private var epgLoadTask: Task<Void, Never>?
 
-    private var favorites: Set<Int> {
-        get { Set(UserDefaults.standard.array(forKey: PrimeKeys.favoriteChannels) as? [Int] ?? []) }
-        set { UserDefaults.standard.set(Array(newValue), forKey: PrimeKeys.favoriteChannels) }
-    }
+    /// Direct streamId -> card lookups, so EPG deltas touch exactly the
+    /// cards they name instead of recursively walking the whole view tree.
+    private var sectionCardsByStream: [Int: [LiveTVCard]] = [:]
+    private var recentCardsByStream: [Int: LiveTVCard] = [:]
+    private var recentsContainer: UIView?
+
+    /// Set when playback changes the recently-watched order; on return only
+    /// the recents row is rebuilt — not all ~800 cards (the old behavior).
+    private var needsRecentsRefresh = false
 
     private var recentChannelIds: [Int] {
-        get { UserDefaults.standard.array(forKey: PrimeKeys.recentChannels) as? [Int] ?? [] }
-        set { UserDefaults.standard.set(newValue, forKey: PrimeKeys.recentChannels) }
+        UserDefaults.standard.array(forKey: PrimeKeys.recentChannels) as? [Int] ?? []
     }
 
     override init(nibName nibNameOrNil: String?, bundle nibBundleOrNil: Bundle?) {
@@ -53,7 +65,12 @@ final class LiveTVViewController: UIViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        if !categorySections.isEmpty { rebuildUI() }
+        // Returning from playback (or a tab revisit) must not rebuild the
+        // whole page — only the recents row, and only when it changed.
+        if needsRecentsRefresh, !categorySections.isEmpty {
+            needsRecentsRefresh = false
+            refreshRecentsSection()
+        }
     }
 
     /// Entering this page lands on the first channel card — a geometric focus
@@ -237,23 +254,26 @@ final class LiveTVViewController: UIViewController {
 
                         for s in filtered { allStreamsCache[s.streamId] = s }
 
-                        let grouped = groupStreams(filtered)
-                        let deduped = grouped.map { $0.primaryStream }
-
+                        let deduped = dedupeVariants(filtered)
                         if !deduped.isEmpty {
                             categorySections.append((name: sectionName, streams: deduped))
                         }
                     }
                 }
 
-                // Build the UI once after all sections land. Rebuilding per
-                // arrival tore down and recreated every card (hundreds of
-                // views) for each of the ~8 sections — thousands of focus
-                // environments churning while the user tried to navigate.
+                // Resolve placeholder-logo fallbacks once, off-main, before
+                // any card exists — cards receive their answer at init.
                 let order = Self.sectionOrder.map { $0.name }
                 categorySections.sort { a, b in
                     (order.firstIndex(of: a.name) ?? 99) < (order.firstIndex(of: b.name) ?? 99)
                 }
+                fallbackIcons = await Self.resolveFallbackIcons(
+                    sections: categorySections, catalog: Array(allStreamsCache.values))
+
+                // Build the UI once after all sections land. Rebuilding per
+                // arrival tore down and recreated every card (hundreds of
+                // views) for each of the ~8 sections — thousands of focus
+                // environments churning while the user tried to navigate.
                 removeSkeleton()
                 rebuildUI()
 
@@ -265,6 +285,36 @@ final class LiveTVViewController: UIViewController {
                 showInlineError(error)
             }
         }
+    }
+
+    /// Finds a real logo for channels stuck with the provider's generic
+    /// "4k.png" placeholder by borrowing the icon of a similarly-named
+    /// channel. One catalog pass, off the main thread.
+    private static func resolveFallbackIcons(
+        sections: [(name: String, streams: [XtreamStream])],
+        catalog: [XtreamStream]
+    ) async -> [Int: URL] {
+        await Task.detached(priority: .userInitiated) {
+            let candidates: [(upper: String, icon: String)] = catalog.compactMap { s in
+                guard let icon = s.streamIcon, !icon.lowercased().contains("/4k.png"),
+                      !s.name.uppercased().hasPrefix("4K|") else { return nil }
+                return (s.name.uppercased(), icon)
+            }
+            var result: [Int: URL] = [:]
+            for section in sections {
+                for stream in section.streams {
+                    let iconStr = stream.streamIcon ?? ""
+                    guard iconStr.lowercased().contains("/4k.png") else { continue }
+                    let search = ChannelNames.clean(stream.name).uppercased()
+                    guard !search.isEmpty else { continue }
+                    if let match = candidates.first(where: { $0.upper.contains(search) }),
+                       let url = URL(string: match.icon) {
+                        result[stream.streamId] = url
+                    }
+                }
+            }
+            return result
+        }.value
     }
 
     /// Render an inline error message in the content stack so a failed
@@ -292,47 +342,44 @@ final class LiveTVViewController: UIViewController {
         sectionViews.append(wrapper)
     }
 
-    private func groupStreams(_ streams: [XtreamStream]) -> [ChannelGroup] {
-        var groupDict: [String: [XtreamStream]] = [:]
-        var groupOrder: [String] = []
+    /// Collapses quality/region variants ("ESPN HD", "ESPN 4K", "ESPN WEST")
+    /// to one stream per channel, preserving encounter order.
+    private func dedupeVariants(_ streams: [XtreamStream]) -> [XtreamStream] {
+        var seen = Set<String>()
+        var result: [XtreamStream] = []
         for stream in streams {
-            let base = baseChannelName(stream.name)
-            if groupDict[base] == nil { groupOrder.append(base) }
-            groupDict[base, default: []].append(stream)
+            if seen.insert(ChannelNames.base(stream.name)).inserted {
+                result.append(stream)
+            }
         }
-        return groupOrder.compactMap { base in
-            guard let streams = groupDict[base] else { return nil }
-            let icon = streams.first(where: { $0.streamIcon != nil })?.streamIcon
-            return ChannelGroup(baseName: titleCase(base), streams: streams, icon: icon)
-        }
-    }
-
-    struct ChannelGroup {
-        let baseName: String
-        let streams: [XtreamStream]
-        let icon: String?
-        var primaryStream: XtreamStream { streams[0] }
-        var hasVariants: Bool { streams.count > 1 }
+        return result
     }
 
     // MARK: - UI Building
 
     private func rebuildUI() {
-        // If the rebuild fires while a channel card is focused (EPG arrives,
-        // sections re-sort), tearing down the views drops focus to an
-        // unpredictable element. Detect that case so we can re-resolve focus
-        // deterministically after rebuilding.
+        // If the rebuild fires while a channel card is focused, tearing down
+        // the views drops focus to an unpredictable element. Detect that case
+        // so we can re-resolve focus deterministically after rebuilding.
         let hadFocusInContent = isViewLoaded && sectionViews.contains { $0.containsFocusedView }
+
+        // Cancel in-flight logo loads — discarded cards must not keep
+        // downloading behind the new hierarchy.
+        sectionCardsByStream.values.forEach { $0.forEach { $0.cancelLoad() } }
+        recentCardsByStream.values.forEach { $0.cancelLoad() }
+        sectionCardsByStream.removeAll()
+        recentCardsByStream.removeAll()
+        recentsContainer = nil
 
         // Remove old sections
         for v in sectionViews { v.removeFromSuperview() }
         sectionViews.removeAll()
 
         // Recently Watched
-        let recentContainer = buildRecentSection()
-        if let rc = recentContainer {
+        if let rc = buildRecentSection() {
             contentStack.addArrangedSubview(rc)
             sectionViews.append(rc)
+            recentsContainer = rc
         }
 
         // Category sections
@@ -340,7 +387,7 @@ final class LiveTVViewController: UIViewController {
             var filtered = section.streams
             if !searchQuery.isEmpty {
                 let q = searchQuery.lowercased()
-                filtered = filtered.filter { cleanChannelName($0.name).lowercased().contains(q) }
+                filtered = filtered.filter { ChannelNames.clean($0.name).lowercased().contains(q) }
             }
             guard !filtered.isEmpty else { continue }
 
@@ -349,12 +396,34 @@ final class LiveTVViewController: UIViewController {
             sectionViews.append(sectionView)
         }
 
+        // New cards start blank — hand them the program data we already have.
+        applyStoredEPG()
+
         // We removed the previously-focused card; ask the focus engine to
         // re-resolve to the first focusable item in the new hierarchy rather
         // than leaving focus stranded on the sidebar.
         if hadFocusInContent {
             setNeedsFocusUpdate()
             updateFocusIfNeeded()
+        }
+    }
+
+    /// Tears down and rebuilds ONLY the Recently Watched row — returning from
+    /// playback must not pay for hundreds of category cards that didn't change.
+    private func refreshRecentsSection() {
+        recentCardsByStream.values.forEach { $0.cancelLoad() }
+        recentCardsByStream.removeAll()
+        if let old = recentsContainer {
+            sectionViews.removeAll { $0 === old }
+            old.removeFromSuperview()
+            recentsContainer = nil
+        }
+        if let rc = buildRecentSection() {
+            // Index 0 is the fixed page header.
+            contentStack.insertArrangedSubview(rc, at: 1)
+            sectionViews.insert(rc, at: 0)
+            recentsContainer = rc
+            applyStoredEPG()
         }
     }
 
@@ -387,14 +456,14 @@ final class LiveTVViewController: UIViewController {
         scroll.addSubview(row)
 
         for stream in streams {
-            let card = LiveTVCard(stream: stream, cleanName: cleanChannelName(stream.name), allStreamsCache: allStreamsCache)
+            let cleanName = ChannelNames.clean(stream.name)
+            let card = LiveTVCard(stream: stream, cleanName: cleanName,
+                                  fallbackIconURL: fallbackIcons[stream.streamId])
             card.onSelect = { [weak self] in
-                self?.playStream(stream, title: self?.cleanChannelName(stream.name) ?? stream.name)
-            }
-            card.onFavorite = { [weak self] in
-                self?.toggleFavorite(streamId: stream.streamId)
+                self?.playStream(stream, title: cleanName)
             }
             row.addArrangedSubview(card)
+            sectionCardsByStream[stream.streamId, default: []].append(card)
         }
 
         NSLayoutConstraint.activate([
@@ -421,10 +490,13 @@ final class LiveTVViewController: UIViewController {
     }
 
     private func buildRecentSection() -> UIView? {
-        let recentIds = recentChannelIds
-        guard !recentIds.isEmpty else { return nil }
-
-        let streams = recentIds.compactMap { allStreamsCache[$0] }
+        // Snapshots persist name/icon, so this renders with zero network and
+        // zero catalog lookups; legacy id-only recents fall back to the
+        // in-memory catalog from this session's load.
+        var streams = RecentChannels.load()
+        if streams.isEmpty {
+            streams = recentChannelIds.compactMap { allStreamsCache[$0] }
+        }
         guard !streams.isEmpty else { return nil }
 
         let wrapper = UIView()
@@ -448,11 +520,14 @@ final class LiveTVViewController: UIViewController {
         scroll.addSubview(row)
 
         for stream in streams.prefix(10) {
-            let card = LiveTVCard(stream: stream, cleanName: cleanChannelName(stream.name), allStreamsCache: allStreamsCache)
+            let cleanName = ChannelNames.clean(stream.name)
+            let card = LiveTVCard(stream: stream, cleanName: cleanName,
+                                  fallbackIconURL: fallbackIcons[stream.streamId])
             card.onSelect = { [weak self] in
-                self?.playStream(stream, title: self?.cleanChannelName(stream.name) ?? stream.name)
+                self?.playStream(stream, title: cleanName)
             }
             row.addArrangedSubview(card)
+            recentCardsByStream[stream.streamId] = card
         }
 
         NSLayoutConstraint.activate([
@@ -476,11 +551,6 @@ final class LiveTVViewController: UIViewController {
         return wrapper
     }
 
-    private func refreshRecentRow() {
-        // Rebuild entire UI since sections might change
-        if !categorySections.isEmpty { rebuildUI() }
-    }
-
     // MARK: - Batch EPG Loading
 
     private func loadEPGForAllChannels() {
@@ -499,14 +569,27 @@ final class LiveTVViewController: UIViewController {
         }
 
         epgLoadTask = Task { [weak self] in
-            await XtreamAPI.shared.fetchCurrentPrograms(streamIds: streamIds) { epg in
+            await XtreamAPI.shared.fetchCurrentPrograms(streamIds: streamIds) { delta in
                 guard let self else { return }
-                self.epgCache = epg
-                let count = self.view.updateLiveTVCards(epg: epg)
-                if count > 0 {
-                    Log.debug(.liveTV, "Updated EPG on \(count) cards, cache has \(epg.count) entries")
+                self.epgCache.merge(delta) { _, new in new }
+                // Deltas touch exactly the cards they name.
+                for id in delta.keys {
+                    self.sectionCardsByStream[id]?.forEach { $0.updateEPG(from: delta) }
+                    self.recentCardsByStream[id]?.updateEPG(from: delta)
                 }
             }
+        }
+    }
+
+    /// Pushes everything already in the EPG cache onto current cards —
+    /// called after rebuilds so program titles/progress survive navigation.
+    private func applyStoredEPG() {
+        guard !epgCache.isEmpty else { return }
+        for (id, cards) in sectionCardsByStream where epgCache[id] != nil {
+            cards.forEach { $0.updateEPG(from: epgCache) }
+        }
+        for (id, card) in recentCardsByStream where epgCache[id] != nil {
+            card.updateEPG(from: epgCache)
         }
     }
 
@@ -531,94 +614,18 @@ final class LiveTVViewController: UIViewController {
     }
 
     private func playStream(_ stream: XtreamStream, title: String) {
-        trackRecentChannel(stream.streamId)
+        RecentChannels.record(stream)
+        needsRecentsRefresh = true
         // Gather all visible streams for channel surfing
         let allVisible = categorySections.flatMap { $0.streams }
         let playerVC = LiveTVPlayerViewController(
             stream: stream, channels: allVisible,
-            cleanName: { [weak self] s in self?.cleanChannelName(s.name) ?? s.name }
+            cleanName: { ChannelNames.clean($0.name) }
         )
-        playerVC.onChannelChanged = { [weak self] s in self?.trackRecentChannel(s.streamId) }
+        playerVC.onChannelChanged = { [weak self] s in
+            RecentChannels.record(s)
+            self?.needsRecentsRefresh = true
+        }
         present(playerVC, animated: true)
     }
-
-    private func toggleFavorite(streamId: Int) {
-        var favs = favorites
-        if favs.contains(streamId) { favs.remove(streamId) } else { favs.insert(streamId) }
-        favorites = favs
-    }
-
-    private func trackRecentChannel(_ streamId: Int) {
-        var recent = recentChannelIds
-        recent.removeAll { $0 == streamId }
-        recent.insert(streamId, at: 0)
-        if recent.count > 15 { recent = Array(recent.prefix(15)) }
-        recentChannelIds = recent
-    }
-
-    // MARK: - Name Cleaning
-
-    private func cleanChannelName(_ name: String) -> String {
-        var clean = name
-        // Remove country prefix
-        if let pipeRange = clean.range(of: "| ") {
-            let prefix = String(clean[clean.startIndex..<pipeRange.lowerBound])
-            if prefix.count <= 4 { clean = String(clean[pipeRange.upperBound...]) }
-        }
-        if let pipeRange = clean.range(of: "|") {
-            let prefix = String(clean[clean.startIndex..<pipeRange.lowerBound]).trimmingCharacters(in: .whitespaces)
-            if prefix.count <= 4 && prefix == prefix.uppercased() {
-                clean = String(clean[pipeRange.upperBound...]).trimmingCharacters(in: .whitespaces)
-            }
-        }
-        // Strip quality suffixes
-        let suffixes = [" UHD", " FHD", " HD", " SD"]
-        for suffix in suffixes {
-            if clean.uppercased().hasSuffix(suffix) {
-                clean = String(clean.dropLast(suffix.count))
-            }
-        }
-        // Remove Unicode superscript junk
-        let junkChars = CharacterSet(charactersIn: "ᴴᴰᴿᴬᵂ⁶⁰ᶠᵖˢᶜᶦᵗʸ")
-        clean = String(clean.unicodeScalars.filter { !junkChars.contains($0) })
-        clean = clean.trimmingCharacters(in: .whitespaces)
-        while clean.hasSuffix("-") || clean.hasSuffix(" -") {
-            clean = String(clean.dropLast()).trimmingCharacters(in: .whitespaces)
-        }
-        return titleCase(clean.isEmpty ? name : clean)
-    }
-
-    private func baseChannelName(_ name: String) -> String {
-        var clean = name
-        if let pipeRange = clean.range(of: "| ") {
-            let prefix = String(clean[clean.startIndex..<pipeRange.lowerBound])
-            if prefix.count <= 4 { clean = String(clean[pipeRange.upperBound...]) }
-        }
-        let tags = [" UHD/4K+", " UHD/4K", " UHD", " 4K+", " 4K", " FHD", " HD",
-                    " SD", " WEST", " EAST", " PLUS", " (bk)", " (EVENT ONLY)", " N (ES)"]
-        for tag in tags { clean = clean.replacingOccurrences(of: tag, with: "", options: .caseInsensitive) }
-        let junkChars = CharacterSet(charactersIn: "ᴴᴰᴿᴬᵂ⁶⁰ᶠᵖˢᶜᶦᵗʸ")
-        clean = String(clean.unicodeScalars.filter { !junkChars.contains($0) })
-        clean = clean.trimmingCharacters(in: .whitespaces)
-        while clean.hasSuffix("-") || clean.hasSuffix("/") {
-            clean = String(clean.dropLast()).trimmingCharacters(in: .whitespaces)
-        }
-        return clean.isEmpty ? name : clean
-    }
-
-    private func titleCase(_ str: String) -> String {
-        guard str == str.uppercased(), str.count > 3 else { return str }
-        let acronyms: Set<String> = ["ESPN", "NBC", "CBS", "ABC", "FOX", "CNN", "MSNBC", "TNT",
-                                      "TBS", "AMC", "BET", "MTV", "VH1", "USA", "HGTV", "NESN",
-                                      "CNBC", "CSPAN", "BBC", "HBO", "MAX", "FX", "FXX", "SEC"]
-        return str.split(separator: " ").map { word in
-            let w = String(word)
-            if w.count <= 3 || acronyms.contains(w) { return w }
-            if w.count <= 4 && w.rangeOfCharacter(from: .decimalDigits) != nil { return w }
-            return w.prefix(1).uppercased() + w.dropFirst().lowercased()
-        }.joined(separator: " ")
-    }
 }
-
-// MARK: - Live TV Card
-
