@@ -426,16 +426,23 @@ final class PlayerViewController: AVPlayerViewController {
 
     private func showButton(_ button: UIButton) {
         button.isHidden = false
-        UIView.animate(withDuration: Motion.standard) {
+        button.transform = CGAffineTransform(translationX: 0, y: 24)
+        UIView.animate(withDuration: 0.5, delay: 0,
+                       usingSpringWithDamping: 0.85, initialSpringVelocity: 0.3,
+                       options: [.allowUserInteraction]) {
             button.alpha = 1
+            button.transform = .identity
         }
     }
 
     private func hideButton(_ button: UIButton) {
-        UIView.animate(withDuration: 0.3) {
+        UIView.animate(withDuration: 0.3, delay: 0,
+                       options: [.curveEaseIn, .allowUserInteraction]) {
             button.alpha = 0
+            button.transform = CGAffineTransform(translationX: 0, y: 24)
         } completion: { _ in
             button.isHidden = true
+            button.transform = .identity
         }
     }
 

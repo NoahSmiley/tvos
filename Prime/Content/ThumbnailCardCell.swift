@@ -166,17 +166,30 @@ final class ThumbnailCardCell: UICollectionViewCell {
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         coordinator.addCoordinatedAnimations({
             if self.isFocused {
-                self.transform = CGAffineTransform(scaleX: 1.07, y: 1.07)
                 Shadow.lifted.apply(to: self.thumbContainer.layer)
                 self.titleLabel.textColor = .white
-                self.playOverlay.alpha = 1
             } else {
-                self.transform = .identity
                 self.thumbContainer.layer.shadowOpacity = 0
                 self.titleLabel.textColor = UIColor(white: 0.85, alpha: 1)
-                self.playOverlay.alpha = 0
             }
         }, completion: nil)
+
+        // Scale pops on the focus spring; the play glyph blooms in slightly
+        // behind it instead of switching on.
+        if isFocused {
+            playOverlay.transform = CGAffineTransform(scaleX: 0.6, y: 0.6)
+        }
+        Motion.focusSpring {
+            if self.isFocused {
+                self.transform = CGAffineTransform(scaleX: 1.07, y: 1.07)
+                self.playOverlay.alpha = 1
+                self.playOverlay.transform = .identity
+            } else {
+                self.transform = .identity
+                self.playOverlay.alpha = 0
+                self.playOverlay.transform = CGAffineTransform(scaleX: 0.6, y: 0.6)
+            }
+        }
 
         if isFocused {
             addFocusParallax(translation: 8, rotation: 0.016, specularIn: thumbContainer)

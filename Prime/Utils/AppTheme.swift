@@ -162,14 +162,51 @@ enum Motion {
     static func focusSpring(_ animations: @escaping () -> Void,
                             completion: ((Bool) -> Void)? = nil) {
         UIView.animate(
-            withDuration: quick,
+            withDuration: 0.32,
             delay: 0,
-            usingSpringWithDamping: 0.7,
-            initialSpringVelocity: 0.4,
+            usingSpringWithDamping: 0.72,
+            initialSpringVelocity: 0.5,
             options: [.allowUserInteraction, .beginFromCurrentState],
             animations: animations,
             completion: completion
         )
+    }
+
+    /// Page-level settle: incoming content eases into place with a hint of
+    /// spring — enough life to feel physical, never bouncy.
+    static func settle(_ animations: @escaping () -> Void,
+                       delay: TimeInterval = 0,
+                       completion: ((Bool) -> Void)? = nil) {
+        UIView.animate(
+            withDuration: 0.55,
+            delay: delay,
+            usingSpringWithDamping: 0.88,
+            initialSpringVelocity: 0.3,
+            options: [.allowUserInteraction, .beginFromCurrentState],
+            animations: animations,
+            completion: completion
+        )
+    }
+
+    /// Staggered rise-and-fade for a column of editorial views (hero text,
+    /// detail metadata, episode lists). The cascade is what reads as
+    /// "composed", not "loaded".
+    static func cascade(_ views: [UIView], distance: CGFloat = 18,
+                        stagger: TimeInterval = 0.06, delay: TimeInterval = 0) {
+        for (i, view) in views.enumerated() {
+            view.alpha = 0
+            view.transform = CGAffineTransform(translationX: 0, y: distance)
+            UIView.animate(
+                withDuration: 0.5,
+                delay: delay + Double(i) * stagger,
+                usingSpringWithDamping: 0.9,
+                initialSpringVelocity: 0.2,
+                options: [.allowUserInteraction, .curveEaseOut]
+            ) {
+                view.alpha = 1
+                view.transform = .identity
+            }
+        }
     }
 }
 

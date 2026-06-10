@@ -258,9 +258,7 @@ final class HeroBannerView: UIView {
 
             guard !Task.isCancelled else { return }
 
-            let applyChanges = {
-                self.imageView.image = backdrop
-
+            let applyText = {
                 if let logo {
                     self.logoImageView.image = logo
                     self.logoImageView.isHidden = false
@@ -275,11 +273,28 @@ final class HeroBannerView: UIView {
             }
 
             if animated {
-                UIView.transition(with: self.cardView, duration: Motion.cinematic, options: .transitionCrossDissolve) {
-                    applyChanges()
+                // The image cross-dissolves on its own plane while the
+                // editorial column exits down-fade and cascades back in —
+                // a composed billboard change, not a flat dissolve.
+                UIView.transition(with: self.imageView, duration: Motion.cinematic,
+                                  options: [.transitionCrossDissolve, .allowUserInteraction]) {
+                    self.imageView.image = backdrop
+                }
+
+                let outgoingTitle: UIView = self.logoImageView.isHidden ? self.titleLabel : self.logoImageView
+                let incomingTitle: UIView = (logo != nil) ? self.logoImageView : self.titleLabel
+                let outgoing: [UIView] = [outgoingTitle, self.metaLabel, self.overviewLabel]
+                UIView.animate(withDuration: 0.22, delay: 0,
+                               options: [.curveEaseIn, .allowUserInteraction]) {
+                    outgoing.forEach { $0.alpha = 0 }
+                } completion: { _ in
+                    applyText()
+                    Motion.cascade([incomingTitle, self.metaLabel, self.overviewLabel],
+                                   distance: 16, stagger: 0.07, delay: 0.1)
                 }
             } else {
-                applyChanges()
+                self.imageView.image = backdrop
+                applyText()
             }
             self.startKenBurns()
         }

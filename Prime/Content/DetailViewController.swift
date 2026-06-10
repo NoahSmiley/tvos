@@ -153,6 +153,19 @@ final class DetailViewController: UIViewController {
         return "S\(s):E\(e)"
     }
 
+    /// Editorial column views that rise in on first appearance. The action
+    /// buttons are excluded — they're the initial focus target and must never
+    /// pass through an unfocusable alpha-0 frame.
+    private var editorialCascadeViews: [UIView] = []
+    private var didAnimateIn = false
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard !didAnimateIn else { return }
+        didAnimateIn = true
+        Motion.cascade(editorialCascadeViews, distance: 20, stagger: 0.08, delay: 0.1)
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         let b = backdropImageView.bounds
@@ -289,6 +302,8 @@ final class DetailViewController: UIViewController {
         titleLabel.layer.shadowOffset = CGSize(width: 0, height: 3)
         contentStack.addArrangedSubview(titleLabel)
 
+        editorialCascadeViews = [logoImageView, titleLabel]
+
         // Meta row — text facts stay quiet; certifications sit in hairline
         // chips the way HBO badges them.
         let metaStack = UIStackView()
@@ -319,6 +334,7 @@ final class DetailViewController: UIViewController {
         }
 
         contentStack.addArrangedSubview(metaStack)
+        editorialCascadeViews.append(metaStack)
 
         // Actions
         let buttonStack = UIStackView()
@@ -358,6 +374,7 @@ final class DetailViewController: UIViewController {
                 synopsisLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 900)
             ])
             contentStack.addArrangedSubview(wrapper)
+            editorialCascadeViews.append(wrapper)
         }
 
         // Prepare cast data
@@ -647,12 +664,14 @@ final class DetailViewController: UIViewController {
         guard let stack = episodesStack else { return }
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
 
+        var rows: [UIView] = []
         for (index, episode) in episodes.enumerated() {
             let row = EpisodeRowView(episode: episode)
             row.onSelect = { [weak self] ep in
                 self?.playEpisode(ep)
             }
             stack.addArrangedSubview(row)
+            rows.append(row)
 
             if index < episodes.count - 1 {
                 let divider = UIView()
@@ -662,6 +681,10 @@ final class DetailViewController: UIViewController {
                 stack.addArrangedSubview(divider)
             }
         }
+
+        // Stagger the list in — only the first screenful, so deep seasons
+        // don't animate forever below the fold.
+        Motion.cascade(Array(rows.prefix(6)), distance: 14, stagger: 0.05)
     }
 
     private func playEpisode(_ episode: JellyfinItem) {

@@ -151,13 +151,14 @@ final class RootViewController: UIViewController {
         isSidebarExpanded = expanded
         let targetWidth = expanded ? expandedWidth : collapsedWidth
 
-        // Update constraints and button state before animating
+        // Update the constraint before animating; the label/wordmark alphas
+        // ride inside the spring so nothing pops.
         sidebarWidthConstraint.constant = targetWidth
-        sidebarVC.setSidebarExpanded(expanded)
 
         UIView.animate(withDuration: Motion.standard, delay: 0,
                        usingSpringWithDamping: 0.85, initialSpringVelocity: 0.3,
                        options: [.curveEaseOut, .allowUserInteraction]) {
+            self.sidebarVC.setSidebarExpanded(expanded)
             self.contentDimView.alpha = expanded ? 0.45 : 0
             self.view.layoutIfNeeded()
         }
@@ -342,33 +343,46 @@ final class RootViewController: UIViewController {
                 newVC.view.bottomAnchor.constraint(equalTo: contentContainerView.bottomAnchor)
             ])
 
+            // The outgoing page recedes in depth as the new one arrives —
+            // two planes exchanging, never a hard cut to black.
+            let departing: UIView? = (oldVC !== newVC) ? oldVC?.view : nil
+            if let departing {
+                UIView.animate(withDuration: 0.4, delay: 0,
+                               options: [.curveEaseIn, .allowUserInteraction]) {
+                    departing.alpha = 0
+                    departing.transform = CGAffineTransform(scaleX: 0.97, y: 0.97)
+                }
+            }
+
             if let sourceView, sourceView.window != nil,
                let snapshot = sourceView.snapshotView(afterScreenUpdates: false) {
                 // Zoom transition: the tapped artwork lifts off the shelf,
-                // grows toward the viewer and dissolves as the page arrives.
+                // grows toward the viewer and dissolves as the page arrives
+                // underneath it, settling back from a slight over-zoom.
                 snapshot.frame = sourceView.convert(sourceView.bounds, to: view)
                 view.insertSubview(snapshot, aboveSubview: contentContainerView)
 
-                UIView.animate(withDuration: 0.55, delay: 0,
-                               usingSpringWithDamping: 1.0, initialSpringVelocity: 0.2,
+                UIView.animate(withDuration: 0.6, delay: 0,
+                               usingSpringWithDamping: 0.9, initialSpringVelocity: 0.4,
                                options: [.curveEaseInOut, .allowUserInteraction]) {
                     snapshot.center = CGPoint(x: self.view.bounds.midX,
-                                              y: self.view.bounds.midY * 0.85)
-                    snapshot.transform = CGAffineTransform(scaleX: 2.4, y: 2.4)
+                                              y: self.view.bounds.midY * 0.8)
+                    snapshot.transform = CGAffineTransform(scaleX: 2.6, y: 2.6)
                     snapshot.alpha = 0
                 } completion: { _ in
                     snapshot.removeFromSuperview()
                 }
-                UIView.animate(withDuration: Motion.standard, delay: 0.08,
-                               options: [.curveEaseOut, .allowUserInteraction]) {
+
+                newVC.view.transform = CGAffineTransform(scaleX: 1.04, y: 1.04)
+                Motion.settle({
                     newVC.view.alpha = 1
-                }
+                    newVC.view.transform = .identity
+                }, delay: 0.05)
             } else {
-                // Subtle rise-and-fade — content settles into place rather
-                // than hard-cutting.
-                newVC.view.transform = CGAffineTransform(translationX: 0, y: 24)
-                UIView.animate(withDuration: Motion.standard, delay: 0,
-                               options: [.curveEaseOut, .allowUserInteraction]) {
+                // Rise-and-settle — content eases into place with a hint of
+                // spring rather than hard-cutting.
+                newVC.view.transform = CGAffineTransform(translationX: 0, y: 28)
+                Motion.settle {
                     newVC.view.alpha = 1
                     newVC.view.transform = .identity
                 }
@@ -378,14 +392,24 @@ final class RootViewController: UIViewController {
         currentContentVC = newVC
 
         if let oldVC, oldVC !== newVC {
-            let isInStack = navigationStack.contains { $0.vc === oldVC }
-            if isInStack {
-                // Keep in parent but hide — we may navigate back to it
+            // Detach after the recede completes so the exchange overlaps;
+            // reset the departing view so it returns clean via goBack.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+                guard let self else { return }
+                // Rapid re-navigation can make the departing VC current again
+                // before this fires — never tear down the active page.
+                guard oldVC !== self.currentContentVC else {
+                    oldVC.view.alpha = 1
+                    oldVC.view.transform = .identity
+                    return
+                }
                 oldVC.view.removeFromSuperview()
-            } else {
-                oldVC.willMove(toParent: nil)
-                oldVC.view.removeFromSuperview()
-                oldVC.removeFromParent()
+                oldVC.view.alpha = 1
+                oldVC.view.transform = .identity
+                if !self.navigationStack.contains(where: { $0.vc === oldVC }) {
+                    oldVC.willMove(toParent: nil)
+                    oldVC.removeFromParent()
+                }
             }
         }
     }

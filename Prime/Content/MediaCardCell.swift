@@ -216,20 +216,26 @@ final class MediaCardCell: UICollectionViewCell {
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         coordinator.addCoordinatedAnimations({
             if self.isFocused {
-                // Float forward with a deep layered shadow. No colored ring —
-                // the scale, shadow, tilt and sheen carry the focus state the
-                // way the native top-shelf treatment does.
-                self.transform = CGAffineTransform(scaleX: 1.12, y: 1.12)
+                // Deep layered shadow + revealed title ride the system curve;
+                // the scale itself runs on the focus spring below for life.
                 Shadow.lifted.apply(to: self.posterContainer.layer)
                 self.titleLabel.alpha = 1
                 self.titleLabel.textColor = .white
             } else {
-                self.transform = .identity
                 self.posterContainer.layer.shadowOpacity = 0
                 self.titleLabel.alpha = 0
                 self.titleLabel.textColor = AppTheme.text
             }
         }, completion: nil)
+
+        // Float forward with a slight overshoot — the pop that makes focus
+        // feel physical. No colored ring; scale, shadow, tilt and sheen carry
+        // the state the way the native top-shelf treatment does.
+        Motion.focusSpring {
+            self.transform = self.isFocused
+                ? CGAffineTransform(scaleX: 1.12, y: 1.12)
+                : .identity
+        }
 
         if isFocused {
             // Remote-driven tilt + specular sweep across the art.

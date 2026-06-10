@@ -246,16 +246,27 @@ final class EpisodeRowView: UIView {
         coordinator.addCoordinatedAnimations({
             if self.isFocused {
                 self.bgView.backgroundColor = AppTheme.Elevation.low
-                self.transform = CGAffineTransform(scaleX: 1.015, y: 1.015)
                 Shadow.soft.apply(to: self.bgView.layer)
-                self.playOverlay.alpha = 1
             } else {
                 self.bgView.backgroundColor = .clear
-                self.transform = .identity
                 self.bgView.layer.shadowOpacity = 0
-                self.playOverlay.alpha = 0
             }
         }, completion: nil)
+
+        if isFocused {
+            playOverlay.transform = CGAffineTransform(scaleX: 0.6, y: 0.6)
+        }
+        Motion.focusSpring {
+            if self.isFocused {
+                self.transform = CGAffineTransform(scaleX: 1.015, y: 1.015)
+                self.playOverlay.alpha = 1
+                self.playOverlay.transform = .identity
+            } else {
+                self.transform = .identity
+                self.playOverlay.alpha = 0
+                self.playOverlay.transform = CGAffineTransform(scaleX: 0.6, y: 0.6)
+            }
+        }
     }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
