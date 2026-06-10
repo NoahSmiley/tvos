@@ -15,7 +15,6 @@ enum PrimeMigration {
             ("flickerAccessToken",      PrimeKeys.jellyfinToken),
             ("flickerUserId",           PrimeKeys.jellyfinUserId),
             ("flickerPosterSelections", PrimeKeys.posterSelections),
-            ("flickerFavoriteChannels", PrimeKeys.favoriteChannels),
             ("flickerRecentChannels",   PrimeKeys.recentChannels),
             ("flickerRemoteQuality",    PrimeKeys.remoteQuality),
         ]

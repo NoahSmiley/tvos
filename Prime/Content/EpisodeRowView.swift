@@ -92,6 +92,10 @@ final class EpisodeRowView: UIView {
         playOverlay.layer.shadowOpacity = 0.55
         playOverlay.layer.shadowRadius = 12
         playOverlay.layer.shadowOffset = .zero
+        // The glyph is a disc — an explicit path keeps CA from re-deriving
+        // the shadow from alpha on every frame of the focus bloom.
+        playOverlay.layer.shadowPath = UIBezierPath(
+            ovalIn: CGRect(x: 0, y: 0, width: 46, height: 46)).cgPath
         playOverlay.translatesAutoresizingMaskIntoConstraints = false
         thumbImageView.addSubview(playOverlay)
 
@@ -233,16 +237,23 @@ final class EpisodeRowView: UIView {
             progressBar.isHidden = true
         }
 
-        loadTask = Task {
+        loadTask = Task { [weak self] in
             let start = CACurrentMediaTime()
             let url = episode.primaryImageURL ?? episode.backdropImageURL
             let image = await ImageLoader.shared.loadImage(from: url)
-            if !Task.isCancelled {
+            if let self, !Task.isCancelled {
                 // Watched rows rest dimmed — fade to that level, not to 1.
-                thumbImageView.setImage(image, loadedIn: CACurrentMediaTime() - start,
-                                        targetAlpha: dim)
+                self.thumbImageView.setImage(image, loadedIn: CACurrentMediaTime() - start,
+                                             targetAlpha: dim)
             }
         }
+    }
+
+    /// Rows are torn down wholesale on season switches; without this their
+    /// in-flight downloads kept the dead rows alive until completion.
+    func cancelLoad() {
+        loadTask?.cancel()
+        loadTask = nil
     }
 
     // MARK: - Focus

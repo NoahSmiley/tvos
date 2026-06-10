@@ -70,6 +70,10 @@ final class ThumbnailCardCell: UICollectionViewCell {
         playOverlay.layer.shadowOpacity = 0.55
         playOverlay.layer.shadowRadius = 14
         playOverlay.layer.shadowOffset = .zero
+        // The glyph is a disc — an explicit path keeps CA from re-deriving
+        // the shadow from alpha on every frame of the focus bloom.
+        playOverlay.layer.shadowPath = UIBezierPath(
+            ovalIn: CGRect(x: 0, y: 0, width: 58, height: 58)).cgPath
         playOverlay.translatesAutoresizingMaskIntoConstraints = false
         thumbContainer.addSubview(playOverlay)
 

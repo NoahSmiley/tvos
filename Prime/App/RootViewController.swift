@@ -62,7 +62,6 @@ final class RootViewController: UIViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        backdrop.frame = view.bounds
         AmbientBackground.shared.layout()
         // Apply the collapsed boot state once frames exist (the wordmark
         // morph computes from live geometry).
@@ -336,10 +335,7 @@ final class RootViewController: UIViewController {
     }
 
     /// Push a detail view into the content area (keeps sidebar visible).
-    /// Pass the tapped card's artwork as `sourceView` to get the zoom
-    /// transition — the artwork lifts off the shelf and dissolves into the
-    /// incoming page.
-    func showDetail(_ detailVC: UIViewController, from sourceView: UIView? = nil) {
+    func showDetail(_ detailVC: UIViewController) {
         // Save current state to stack before navigating, including the currently
         // focused view. We track focus ourselves in didUpdateFocus
         // (`lastTrackedFocusedView`) instead of the deprecated
@@ -349,7 +345,7 @@ final class RootViewController: UIViewController {
         }
         currentDestination = nil
         lastFocusedContentView = nil
-        transitionToContent(detailVC, zoomFrom: sourceView)
+        transitionToContent(detailVC)
         // Hand focus to the incoming page now (it's focusable at alpha 0.02)
         // instead of letting it linger on the covered card and pop later.
         setNeedsFocusUpdate()
@@ -368,18 +364,7 @@ final class RootViewController: UIViewController {
         updateFocusIfNeeded()
     }
 
-    /// Navigate back to a tab (used by detail pages on Menu press)
-    func navigateBack(to destination: SidebarDestination) {
-        navigationStack.removeAll()
-        suppressSidebarExpand = true
-        focusIsInSidebar = false
-        currentDestination = nil // force reload
-        navigateTo(destination)
-        setNeedsFocusUpdate()
-        updateFocusIfNeeded()
-    }
-
-    private func transitionToContent(_ newVC: UIViewController, zoomFrom sourceView: UIView? = nil) {
+    private func transitionToContent(_ newVC: UIViewController) {
         let oldVC = currentContentVC
 
         if newVC.parent !== self {
@@ -406,8 +391,12 @@ final class RootViewController: UIViewController {
             contentContainerView.layoutIfNeeded()
         } else {
             // Kept-alive page: scroll offset, layout, and cell state are
-            // exactly as the user left them.
+            // exactly as the user left them. Unhiding bypasses UIKit's
+            // appearance machinery, so fire it manually — pages rely on
+            // viewWillAppear to catch up on state they missed while hidden.
+            newVC.beginAppearanceTransition(true, animated: false)
             newVC.view.isHidden = false
+            newVC.endAppearanceTransition()
             contentContainerView.bringSubviewToFront(newVC.view)
         }
 
@@ -473,7 +462,9 @@ final class RootViewController: UIViewController {
                 || self.cachedVCs.values.contains { $0 === oldVC }
             oldVC.view.alpha = 1
             if keepAlive {
+                oldVC.beginAppearanceTransition(false, animated: false)
                 oldVC.view.isHidden = true
+                oldVC.endAppearanceTransition()
             } else {
                 oldVC.view.removeFromSuperview()
                 oldVC.willMove(toParent: nil)

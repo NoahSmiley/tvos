@@ -60,10 +60,6 @@ final class SearchViewController: UIViewController {
         searchContainerVC.view.alpha = 1
     }
 
-    /// Called when search tab is re-selected — activate search
-    func activateSearch() {
-        searchController.searchBar.becomeFirstResponder()
-    }
 }
 
 extension SearchViewController: UISearchResultsUpdating {

@@ -25,19 +25,18 @@ final class DetailViewController: UIViewController {
     /// (resume, or next unwatched, or S01E01). Drives the button label.
     private var nextUpEpisode: JellyfinItem?
     private var seasonPillButtons: [SeasonPillButton] = []
-    private var seasonPickerScroll: UIScrollView?
-    private var episodesWrapper: UIView?
     private var episodesStack: UIStackView?
 
-    private var castCollectionView: UICollectionView?
     private var castMembers: [(name: String, role: String?, id: String)] = []
 
     private let horizontalPad: CGFloat = Layout.screenPadding
 
     /// All in-flight async work, cancelled on dealloc so a dismissed detail
     /// page doesn't keep running network calls (and holding self) after the
-    /// user has navigated away.
-    private var tasks: [Task<Void, Never>] = []
+    /// user has navigated away. Keyed so each task removes its own handle on
+    /// completion (completed tasks aren't "cancelled" — pruning by
+    /// isCancelled never shrank this).
+    private var tasks: [UUID: Task<Void, Never>] = [:]
 
     /// Token for the .playbackStateChanged subscription so we can remove it.
     private var playbackObserver: NSObjectProtocol?
@@ -50,17 +49,21 @@ final class DetailViewController: UIViewController {
     required init?(coder: NSCoder) { fatalError() }
 
     deinit {
-        tasks.forEach { $0.cancel() }
+        tasks.values.forEach { $0.cancel() }
         if let playbackObserver {
             NotificationCenter.default.removeObserver(playbackObserver)
         }
     }
 
-    /// Tracks a task for cancellation on dealloc. Drops finished tasks so the
-    /// array doesn't grow unbounded across season switches.
+    /// Tracks a task for cancellation on dealloc; the task removes its own
+    /// handle when it finishes.
     private func track(_ task: Task<Void, Never>) {
-        tasks.removeAll { $0.isCancelled }
-        tasks.append(task)
+        let id = UUID()
+        tasks[id] = task
+        Task { [weak self] in
+            _ = await task.value
+            self?.tasks.removeValue(forKey: id)
+        }
     }
 
     override func viewDidLoad() {
@@ -79,7 +82,29 @@ final class DetailViewController: UIViewController {
             forName: .playbackStateChanged,
             object: nil,
             queue: .main
-        ) { [weak self] _ in self?.refreshAfterPlayback() }
+        ) { [weak self] _ in
+            guard let self else { return }
+            // Every kept-alive detail page hears this notification; only the
+            // visible one refetches now. Hidden pages mark themselves stale
+            // and catch up when (if) they're shown again.
+            if self.viewIfLoaded?.window != nil && self.view.isHidden == false {
+                self.refreshAfterPlayback()
+            } else {
+                self.needsPlaybackRefresh = true
+            }
+        }
+    }
+
+    /// Set when playback finished while this page was hidden in the nav
+    /// stack; consumed on next appearance.
+    private var needsPlaybackRefresh = false
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        if needsPlaybackRefresh {
+            needsPlaybackRefresh = false
+            refreshAfterPlayback()
+        }
     }
 
     /// Re-fetch the current item's userData (and reload the current season for
@@ -230,8 +255,8 @@ final class DetailViewController: UIViewController {
         backdropImageView.layer.addSublayer(leftGradient)
 
         let backdropId = item.seriesId ?? item.id
-        let url = JellyfinAPI.shared.imageURL(itemId: backdropId, imageType: "Backdrop", maxWidth: 1920)
-            ?? JellyfinAPI.shared.imageURL(itemId: item.id, imageType: "Backdrop", maxWidth: 1920)
+        let url = JellyfinAPI.shared.imageURL(itemId: backdropId, imageType: "Backdrop", maxWidth: 2560)
+            ?? JellyfinAPI.shared.imageURL(itemId: item.id, imageType: "Backdrop", maxWidth: 2560)
         track(Task { [weak self] in
             let image = await ImageLoader.shared.loadImage(from: url)
             guard let self, !Task.isCancelled else { return }
@@ -522,7 +547,6 @@ final class DetailViewController: UIViewController {
         cv.register(CastCell.self, forCellWithReuseIdentifier: "CastCell")
         cv.dataSource = self
         cv.delegate = self
-        cv.tag = 999
         cv.translatesAutoresizingMaskIntoConstraints = false
         wrapper.addSubview(cv)
 
@@ -535,8 +559,6 @@ final class DetailViewController: UIViewController {
             cv.bottomAnchor.constraint(equalTo: wrapper.bottomAnchor),
             cv.heightAnchor.constraint(equalToConstant: 270)
         ])
-
-        castCollectionView = cv
 
         // Force full width
         wrapper.translatesAutoresizingMaskIntoConstraints = false
@@ -639,7 +661,6 @@ final class DetailViewController: UIViewController {
         scroll.clipsToBounds = false
         scroll.translatesAutoresizingMaskIntoConstraints = false
         wrapper.addSubview(scroll)
-        seasonPickerScroll = scroll
 
         let pillStack = UIStackView()
         pillStack.axis = .horizontal
@@ -730,13 +751,15 @@ final class DetailViewController: UIViewController {
             stack.bottomAnchor.constraint(equalTo: wrapper.bottomAnchor)
         ])
 
-        episodesWrapper = wrapper
         contentStack.addArrangedSubview(wrapper)
         wrapper.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
     }
 
     private func rebuildEpisodeRows() {
         guard let stack = episodesStack else { return }
+        // Cancel in-flight thumb loads first — rapid season flipping was
+        // stacking orphaned downloads that kept dead rows alive.
+        stack.arrangedSubviews.forEach { ($0 as? EpisodeRowView)?.cancelLoad() }
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
 
         var rows: [UIView] = []

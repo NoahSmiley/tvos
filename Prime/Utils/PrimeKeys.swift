@@ -21,8 +21,8 @@ enum PrimeKeys {
     // Playback / UI state
     static let remoteQuality     = "prime.remoteQuality"
     static let posterSelections  = "prime.posterSelections"
-    static let favoriteChannels  = "prime.favoriteChannels"
     static let recentChannels    = "prime.recentChannels"
+    static let recentChannelData = "prime.recentChannelData"
     static let backgroundTheme   = "prime.backgroundTheme"
 
     // The crown — one favorite movie, one favorite show
@@ -133,12 +133,20 @@ enum NavSound: String, CaseIterable {
         return UIFocusSoundIdentifier(rawValue: "me.athion.prime.sound.\(rawValue)")
     }
 
+    /// Read twice on every focus move (play + engine-silencing), so the
+    /// defaults lookup is cached and only invalidated by `save()`.
+    private static var cached: NavSound?
+
     static var current: NavSound {
-        NavSound(rawValue: UserDefaults.standard.string(forKey: PrimeKeys.navSound) ?? "") ?? .click
+        if let cached { return cached }
+        let resolved = NavSound(rawValue: UserDefaults.standard.string(forKey: PrimeKeys.navSound) ?? "") ?? .click
+        cached = resolved
+        return resolved
     }
 
     func save() {
         UserDefaults.standard.set(rawValue, forKey: PrimeKeys.navSound)
+        Self.cached = self
     }
 }
 

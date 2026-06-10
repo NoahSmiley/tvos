@@ -55,7 +55,11 @@ enum BackgroundTheme: Int, CaseIterable {
     }
 
     static var current: BackgroundTheme {
-        BackgroundTheme(rawValue: UserDefaults.standard.integer(forKey: PrimeKeys.backgroundTheme)) ?? .nearBlack
+        // Same unset-key trap as RemoteStreamQuality: 0 decodes as a valid
+        // case (.trueBlack), so fresh installs skipped the documented
+        // .nearBlack default. Check for a stored value first.
+        guard UserDefaults.standard.object(forKey: PrimeKeys.backgroundTheme) != nil else { return .nearBlack }
+        return BackgroundTheme(rawValue: UserDefaults.standard.integer(forKey: PrimeKeys.backgroundTheme)) ?? .nearBlack
     }
 
     func save() {

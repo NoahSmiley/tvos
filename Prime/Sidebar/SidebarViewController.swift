@@ -9,7 +9,6 @@ final class SidebarViewController: UIViewController {
     private let collapseButton = UIButton(type: .system)
     private(set) var menuButtons: [SidebarMenuButton] = []
 
-    private var isExpanded = true
     private(set) var selectedDestination: SidebarDestination = .home
 
     // MARK: - Lifecycle
@@ -159,7 +158,6 @@ final class SidebarViewController: UIViewController {
     /// phased against the width animation instead of riding inside it. The
     /// wordmark morphs on its own clock.
     func setSidebarExpanded(_ expanded: Bool) {
-        isExpanded = expanded
         wordmark.setCollapsed(!expanded)
         for button in menuButtons {
             button.setExpanded(expanded)
@@ -199,8 +197,6 @@ final class PrimeWordmarkView: UIView {
 
     /// Tracking between glyphs (visual stand-in for the old kern).
     private let spacing: CGFloat = 4
-    /// The P is anchored on the icon column in both states — it never moves.
-    private let railShift: CGFloat = 0
 
     init() {
         super.init(frame: .zero)
@@ -261,12 +257,11 @@ final class PrimeWordmarkView: UIView {
             }
             // The dot rides home beside the P on a spring; the P eases onto
             // the icon column.
-            let dotHome = (p.frame.maxX + spacing + railShift) - dot.frame.minX
+            let dotHome = (p.frame.maxX + spacing) - dot.frame.minX
             UIView.animate(withDuration: 0.55, delay: 0.08,
                            usingSpringWithDamping: 0.78, initialSpringVelocity: 0.4,
                            options: [.allowUserInteraction, .beginFromCurrentState]) {
                 self.dot.transform = CGAffineTransform(translationX: dotHome, y: 0)
-                p.transform = CGAffineTransform(translationX: self.railShift, y: 0)
             }
         } else {
             // Dot leads back out; letters cascade into place behind it.

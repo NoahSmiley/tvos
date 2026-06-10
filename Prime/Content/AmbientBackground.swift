@@ -47,13 +47,14 @@ final class AmbientBackground {
         // glow, never a wash that tints text elsewhere on the page.
         let tint = color.withAlphaComponent(0.2)
 
+        // The model value is set below, so the animation can clean itself up
+        // — pinning it (.forwards, not removed) parked a dead animation on
+        // the layer indefinitely.
         let colorAnim = CABasicAnimation(keyPath: "colors")
         colorAnim.fromValue = gradient.colors
         colorAnim.toValue = [tint.cgColor, UIColor.clear.cgColor]
         colorAnim.duration = Motion.cinematic
         colorAnim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        colorAnim.fillMode = .forwards
-        colorAnim.isRemovedOnCompletion = false
         gradient.add(colorAnim, forKey: "colors")
         gradient.colors = [tint.cgColor, UIColor.clear.cgColor]
 
@@ -69,7 +70,7 @@ final class AmbientBackground {
 
     /// Fade the glow out (e.g. when focus leaves content entirely).
     func clear() {
-        guard installed else { return }
+        guard installed, gradient.opacity > 0 else { return }
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = gradient.opacity
         fade.toValue = 0

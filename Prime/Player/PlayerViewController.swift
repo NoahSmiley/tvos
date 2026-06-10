@@ -292,6 +292,12 @@ final class PlayerViewController: AVPlayerViewController {
         }
     }
 
+    /// True once the final Stopped report has been sent. `playNext()` calls
+    /// `stopPlayback()` directly and then dismisses, whose viewWillDisappear
+    /// calls it again — without the guard, Stopped was reported twice and
+    /// every listener (Home resume row, alive detail pages) refetched twice.
+    private var didReportStop = false
+
     private func stopPlayback() {
         reportTimer?.invalidate()
         reportTimer = nil
@@ -299,6 +305,9 @@ final class PlayerViewController: AVPlayerViewController {
         positionTimer = nil
         statusObserver?.invalidate()
         player?.pause()
+
+        guard !didReportStop else { return }
+        didReportStop = true
 
         if let itemId {
             let ticks = currentPositionTicks()
@@ -382,7 +391,6 @@ final class PlayerViewController: AVPlayerViewController {
         guard upNextCard == nil, let next = nextEpisode else { return }
         let card = UpNextCardView(episode: next)
         card.onPlay = { [weak self] in self?.playNext() }
-        card.onDismiss = { [weak self] in self?.hideUpNextCard() }
         view.addSubview(card)
         NSLayoutConstraint.activate([
             card.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -80),

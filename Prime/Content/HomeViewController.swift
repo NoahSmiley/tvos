@@ -25,8 +25,11 @@ final class HomeViewController: UIViewController {
     /// leaked observer would keep firing reload work for the lifetime of the app).
     private var playbackObserver: NSObjectProtocol?
 
-    /// In-flight async work, cancelled on dealloc.
-    private var tasks: [Task<Void, Never>] = []
+    /// In-flight async work, cancelled on dealloc. Keyed so each task can
+    /// remove its own handle on completion — completed tasks are never
+    /// "cancelled", so pruning by isCancelled left the array growing for the
+    /// lifetime of this cached page.
+    private var tasks: [UUID: Task<Void, Never>] = [:]
 
     // MARK: - Lifecycle
 
@@ -46,15 +49,19 @@ final class HomeViewController: UIViewController {
     }
 
     deinit {
-        tasks.forEach { $0.cancel() }
+        tasks.values.forEach { $0.cancel() }
         if let playbackObserver {
             NotificationCenter.default.removeObserver(playbackObserver)
         }
     }
 
     private func track(_ task: Task<Void, Never>) {
-        tasks.removeAll { $0.isCancelled }
-        tasks.append(task)
+        let id = UUID()
+        tasks[id] = task
+        Task { [weak self] in
+            _ = await task.value
+            self?.tasks.removeValue(forKey: id)
+        }
     }
 
     /// Refreshes the Continue Watching row only — used after returning from playback.
@@ -404,7 +411,7 @@ extension HomeViewController: HeroBannerDelegate {
     }
 
     func heroBannerDidSelectItem(_ item: JellyfinItem) {
-        mediaRowDidSelectItem(item, from: nil)
+        mediaRowDidSelectItem(item)
     }
 }
 
@@ -420,23 +427,24 @@ extension HomeViewController: UIScrollViewDelegate {
 }
 
 extension HomeViewController: MediaRowDelegate {
-    func mediaRowDidSelectItem(_ item: JellyfinItem, from sourceView: UIView?) {
+    func mediaRowDidSelectItem(_ item: JellyfinItem) {
         guard let rootVC = parent as? RootViewController else { return }
 
         // For episodes (continue watching), load the series detail page
         if item.type == "Episode", let seriesId = item.seriesId {
-            Task {
+            track(Task { [weak rootVC] in
+                guard let rootVC else { return }
                 do {
                     let series = try await JellyfinAPI.shared.getItem(id: seriesId)
-                    rootVC.showDetail(DetailViewController(item: series), from: sourceView)
+                    rootVC.showDetail(DetailViewController(item: series))
                 } catch {
-                    rootVC.showDetail(DetailViewController(item: item), from: sourceView)
+                    rootVC.showDetail(DetailViewController(item: item))
                 }
-            }
+            })
         } else if item.type == "BoxSet" {
-            rootVC.showDetail(CollectionViewController(item: item), from: sourceView)
+            rootVC.showDetail(CollectionViewController(item: item))
         } else {
-            rootVC.showDetail(DetailViewController(item: item), from: sourceView)
+            rootVC.showDetail(DetailViewController(item: item))
         }
     }
 }
@@ -444,96 +452,72 @@ extension HomeViewController: MediaRowDelegate {
 // MARK: - Live TV Section (Recently Watched)
 
 extension HomeViewController {
+    /// Renders recently watched channels from persisted snapshots — name,
+    /// id, and icon were saved at play time, so this never downloads the
+    /// provider's full stream list (which could be thousands of entries
+    /// fetched on every Home load just to resolve ten ids).
     func buildLiveTVSection() async {
-        let recentIds = UserDefaults.standard.array(forKey: PrimeKeys.recentChannels) as? [Int] ?? []
-        guard !recentIds.isEmpty else { return }
+        let recentStreams = RecentChannels.load()
+        guard !recentStreams.isEmpty else { return }
 
-        // Load all streams to find recent ones
-        do {
-            let allStreams = try await XtreamAPI.shared.getLiveStreams()
-            var streamMap: [Int: XtreamStream] = [:]
-            for s in allStreams { streamMap[s.streamId] = s }
+        guard let wrapper = liveTVWrapper else { return }
+        wrapper.subviews.forEach { $0.removeFromSuperview() }
 
-            let recentStreams = recentIds.compactMap { streamMap[$0] }
-            guard !recentStreams.isEmpty else { return }
+        let label = UILabel()
+        label.attributedText = AppTheme.sectionHeader("Live TV")
+        label.translatesAutoresizingMaskIntoConstraints = false
+        wrapper.addSubview(label)
 
-            await MainActor.run {
-                guard let wrapper = liveTVWrapper else { return }
-                wrapper.subviews.forEach { $0.removeFromSuperview() }
+        let scroll = UIScrollView()
+        scroll.showsHorizontalScrollIndicator = false
+        scroll.clipsToBounds = false
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        wrapper.addSubview(scroll)
 
-                let label = UILabel()
-                label.attributedText = AppTheme.sectionHeader("Live TV")
-                label.translatesAutoresizingMaskIntoConstraints = false
-                wrapper.addSubview(label)
+        let row = UIStackView()
+        row.axis = .horizontal
+        row.spacing = 24
+        row.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(row)
 
-                let scroll = UIScrollView()
-                scroll.showsHorizontalScrollIndicator = false
-                scroll.clipsToBounds = false
-                scroll.translatesAutoresizingMaskIntoConstraints = false
-                wrapper.addSubview(scroll)
-
-                let row = UIStackView()
-                row.axis = .horizontal
-                row.spacing = 24
-                row.translatesAutoresizingMaskIntoConstraints = false
-                scroll.addSubview(row)
-
-                for stream in recentStreams.prefix(10) {
-                    let cleanName = self.cleanChannelName(stream.name)
-                    let card = LiveTVCard(stream: stream, cleanName: cleanName, allStreamsCache: streamMap)
-                    card.onSelect = { [weak self] in
-                        self?.playLiveTVStream(stream, cleanName: cleanName)
-                    }
-                    row.addArrangedSubview(card)
-                }
-
-                NSLayoutConstraint.activate([
-                    label.topAnchor.constraint(equalTo: wrapper.topAnchor),
-                    label.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: Layout.screenPadding),
-                    scroll.topAnchor.constraint(equalTo: label.bottomAnchor, constant: 22),
-                    scroll.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: Layout.screenPadding),
-                    scroll.trailingAnchor.constraint(equalTo: wrapper.trailingAnchor),
-                    scroll.bottomAnchor.constraint(equalTo: wrapper.bottomAnchor),
-                    scroll.heightAnchor.constraint(equalToConstant: 260),
-                    row.topAnchor.constraint(equalTo: scroll.topAnchor),
-                    row.leadingAnchor.constraint(equalTo: scroll.leadingAnchor),
-                    row.trailingAnchor.constraint(equalTo: scroll.trailingAnchor),
-                    row.bottomAnchor.constraint(equalTo: scroll.bottomAnchor),
-                    row.heightAnchor.constraint(equalTo: scroll.heightAnchor)
-                ])
-
-                wrapper.addRowFocusGuide(over: scroll, preferring: [scroll])
-                wrapper.isHidden = false
+        for stream in recentStreams.prefix(10) {
+            let cleanName = ChannelNames.clean(stream.name)
+            let card = LiveTVCard(stream: stream, cleanName: cleanName)
+            card.onSelect = { [weak self] in
+                self?.playLiveTVStream(stream, cleanName: cleanName)
             }
+            row.addArrangedSubview(card)
+        }
 
-            await XtreamAPI.shared.fetchCurrentPrograms(
-                streamIds: recentStreams.map(\.streamId)
-            ) { [weak self] epg in
-                self?.liveTVWrapper?.updateLiveTVCards(epg: epg)
-            }
-        } catch {
-            Log.error(.home, "Live TV error: \(error)")
+        NSLayoutConstraint.activate([
+            label.topAnchor.constraint(equalTo: wrapper.topAnchor),
+            label.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: Layout.screenPadding),
+            scroll.topAnchor.constraint(equalTo: label.bottomAnchor, constant: 22),
+            scroll.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: Layout.screenPadding),
+            scroll.trailingAnchor.constraint(equalTo: wrapper.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: wrapper.bottomAnchor),
+            scroll.heightAnchor.constraint(equalToConstant: 260),
+            row.topAnchor.constraint(equalTo: scroll.topAnchor),
+            row.leadingAnchor.constraint(equalTo: scroll.leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: scroll.trailingAnchor),
+            row.bottomAnchor.constraint(equalTo: scroll.bottomAnchor),
+            row.heightAnchor.constraint(equalTo: scroll.heightAnchor)
+        ])
+
+        wrapper.addRowFocusGuide(over: scroll, preferring: [scroll])
+        wrapper.isHidden = false
+
+        await XtreamAPI.shared.fetchCurrentPrograms(
+            streamIds: recentStreams.map(\.streamId)
+        ) { [weak self] epg in
+            self?.liveTVWrapper?.updateLiveTVCards(epg: epg)
         }
     }
 
     private func playLiveTVStream(_ stream: XtreamStream, cleanName: String) {
         guard let url = XtreamAPI.shared.streamURL(for: stream.streamId) else { return }
+        RecentChannels.record(stream)
         let playerVC = PlayerViewController(streamURL: url, itemId: nil, title: cleanName, startPositionTicks: 0)
         present(playerVC, animated: true)
-    }
-
-    private func cleanChannelName(_ name: String) -> String {
-        var clean = name
-        if let pipeRange = clean.range(of: "| ") {
-            let prefix = String(clean[clean.startIndex..<pipeRange.lowerBound])
-            if prefix.count <= 4 { clean = String(clean[pipeRange.upperBound...]) }
-        }
-        if let pipeRange = clean.range(of: "|") {
-            let prefix = String(clean[clean.startIndex..<pipeRange.lowerBound]).trimmingCharacters(in: .whitespaces)
-            if prefix.count <= 4 { clean = String(clean[pipeRange.upperBound...]).trimmingCharacters(in: .whitespaces) }
-        }
-        clean = clean.replacingOccurrences(of: "\\s*(HD|FHD|UHD|SD|4K|HEVC|H265)\\s*$", with: "", options: .regularExpression)
-        clean = clean.replacingOccurrences(of: "\\s*\\(.*?\\)\\s*$", with: "", options: .regularExpression)
-        return clean.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

@@ -8,24 +8,16 @@ import UIKit
 final class GlassView: UIView {
 
     enum Style {
-        /// Heavily blurred dark chrome (sidebar, panels).
-        case chrome
-        /// Lighter, more translucent (overlays atop bright art).
+        /// Translucent dark glass (overlays atop bright art).
         case overlay
     }
 
     private let blur: UIVisualEffectView
     private let tint = UIView()
 
-    init(style: Style = .chrome, cornerRadius: CGFloat = Layout.cornerRadius) {
-        // tvOS exposes a smaller set of blur styles than iOS — use the dark
-        // family (extraDark for heavy chrome, dark/regular for lighter overlays).
-        let effect: UIBlurEffect
-        switch style {
-        case .chrome:  effect = UIBlurEffect(style: .extraDark)
-        case .overlay: effect = UIBlurEffect(style: .dark)
-        }
-        blur = UIVisualEffectView(effect: effect)
+    init(style: Style = .overlay, cornerRadius: CGFloat = Layout.cornerRadius) {
+        blur = UIVisualEffectView(effect: UIBlurEffect(style: .dark))
+        _ = style
         super.init(frame: .zero)
 
         layer.cornerRadius = cornerRadius
@@ -51,15 +43,4 @@ final class GlassView: UIView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    /// Content added here sits above the blur+tint.
-    func addContent(_ view: UIView) {
-        view.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(view)
-        NSLayoutConstraint.activate([
-            view.topAnchor.constraint(equalTo: topAnchor),
-            view.leadingAnchor.constraint(equalTo: leadingAnchor),
-            view.trailingAnchor.constraint(equalTo: trailingAnchor),
-            view.bottomAnchor.constraint(equalTo: bottomAnchor)
-        ])
-    }
 }

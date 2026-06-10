@@ -11,11 +11,7 @@ enum AppTheme {
     /// `BackgroundTheme`. Default `#060606` matches athion.me.
     static var background: UIColor { BackgroundTheme.current.color }
 
-    /// Elevated surface (sheets, modals, cards).
-    static let surface = UIColor(white: 0.039, alpha: 1)               // #0a0a0a
 
-    /// Slightly lifted surface (input bg, search pill).
-    static let inputBackground = UIColor(white: 0.067, alpha: 1)       // #111
 
     /// Primary text.
     static let text = UIColor(white: 0.784, alpha: 1)                  // #c8c8c8
@@ -23,17 +19,11 @@ enum AppTheme {
     /// Secondary / muted text.
     static let textMuted = UIColor(white: 0.510, alpha: 1)             // #828282
 
-    /// Tertiary / metadata text.
-    static let textFaint = UIColor(white: 0.333, alpha: 1)             // #555
 
     /// Headings + active state.
     static let textActive = UIColor.white                              // #fff
 
-    /// Structural divider.
-    static let border = UIColor(white: 0.102, alpha: 1)                // #1a1a1a
 
-    /// Stronger border (input, card outline).
-    static let borderStrong = UIColor(white: 0.165, alpha: 1)          // #2a2a2a
 
     /// Errors and destructive actions.
     static let error = UIColor(red: 0.80, green: 0.27, blue: 0.27, alpha: 1)   // #c44
@@ -56,8 +46,6 @@ enum AppTheme {
     /// Connected / healthy operational status.
     static let statusOk = UIColor(red: 0.30, green: 0.80, blue: 0.30, alpha: 1)
 
-    /// Disconnected / unhealthy operational status. Same hue as `error`.
-    static let statusBad = error
 
     // MARK: - Type
 
@@ -98,10 +86,6 @@ enum AppTheme {
     enum Elevation {
         /// Lifted card / row-hover backing.
         static let low  = UIColor(white: 0.08, alpha: 1)
-        /// Sheet / focused-detail panel.
-        static let mid  = UIColor(white: 0.11, alpha: 1)
-        /// Top-most modal / popover.
-        static let high = UIColor(white: 0.15, alpha: 1)
     }
 
     /// Row / shelf header — one consistent voice across every screen.
@@ -228,10 +212,6 @@ enum Layout {
     static let screenPadding: CGFloat = 120
     /// Trailing edge padding (no rail on the right; just overscan-safe).
     static let trailingPadding: CGFloat = 80
-    /// Standard gutter inside rows/sections.
-    static let gutter: CGFloat = 48
-    /// Vertical spacing between content rows.
-    static let sectionSpacing: CGFloat = 40
     /// Inter-card spacing in a horizontal row.
     static let cardSpacing: CGFloat = 32
     /// Corner radius for cards and surfaces.

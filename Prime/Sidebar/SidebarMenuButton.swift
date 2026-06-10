@@ -8,7 +8,6 @@ final class SidebarMenuButton: UIButton {
     private let titleLabel2 = UILabel()
     private var isItemSelected = false
 
-    private var isCollapsed = false
     /// Detached while collapsed — against a 40pt-wide button the hidden
     /// label's required leading/trailing would otherwise force the solver to
     /// crush the icon's (lower-priority) width to zero.
@@ -100,7 +99,6 @@ final class SidebarMenuButton: UIButton {
     /// before the rail narrows and appear after it widens, so text never
     /// slides or re-truncates onscreen).
     func setExpanded(_ expanded: Bool) {
-        isCollapsed = !expanded
         if expanded {
             NSLayoutConstraint.activate(titleConstraints)
         } else {

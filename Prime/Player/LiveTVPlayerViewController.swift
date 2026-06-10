@@ -9,8 +9,10 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
     private let channels: [XtreamStream] // all channels in current category
     private let cleanName: (XtreamStream) -> String
 
-    private var reportTimer: Timer?
     private var statusObserver: NSKeyValueObservation?
+    /// In-flight "now playing" lookup — cancelled on every channel switch so
+    /// a slow response for the previous channel can't overwrite the label.
+    private var epgTask: Task<Void, Never>?
 
     // Channel surf overlay
     private let surfOverlay = UIView()
@@ -44,7 +46,8 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        reportTimer?.invalidate()
+        surfTimer?.invalidate()
+        epgTask?.cancel()
         statusObserver?.invalidate()
         player?.pause()
     }
@@ -64,7 +67,6 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
     private func loadStream(_ stream: XtreamStream) {
         currentStream = stream
         player?.pause()
-        reportTimer?.invalidate()
         statusObserver?.invalidate()
 
         guard let url = XtreamAPI.shared.streamURL(for: stream.streamId) else { return }
@@ -73,8 +75,10 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
         let playerItem = AVPlayerItem(asset: asset)
 
         statusObserver = playerItem.observe(\.status, options: [.new]) { [weak self] item, _ in
+            // KVO callbacks arrive on an arbitrary thread; AVPlayer control
+            // belongs on main (matches PlayerViewController's observer).
             if item.status == .readyToPlay {
-                self?.player?.play()
+                Task { @MainActor in self?.player?.play() }
             }
         }
 
@@ -94,16 +98,21 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
         channelInfoLabel.text = cleanName(stream)
         nowPlayingInfoLabel.text = "Loading..."
 
-        Task {
+        epgTask?.cancel()
+        epgTask = Task { [weak self] in
             let program = await XtreamAPI.shared.getCurrentProgram(streamId: stream.streamId)
+            // Re-check both cancellation and that we're still on this channel
+            // — rapid surfing must not let channel A's program land on B.
+            guard let self, !Task.isCancelled,
+                  self.currentStream.streamId == stream.streamId else { return }
             if let program {
                 var text = program.decodedTitle
                 if let mins = program.minutesRemaining {
                     text += " · \(mins)m left"
                 }
-                nowPlayingInfoLabel.text = text
+                self.nowPlayingInfoLabel.text = text
             } else {
-                nowPlayingInfoLabel.text = "Live"
+                self.nowPlayingInfoLabel.text = "Live"
             }
         }
     }

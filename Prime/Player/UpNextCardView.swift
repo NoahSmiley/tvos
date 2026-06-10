@@ -8,8 +8,6 @@ final class UpNextCardView: UIView {
 
     /// Fired when the user selects the card or the countdown reaches zero.
     var onPlay: (() -> Void)?
-    /// Fired when the user dismisses (Menu / focus elsewhere).
-    var onDismiss: (() -> Void)?
 
     private let thumbnail = UIImageView()
     private let upNextLabel = UILabel()
@@ -19,7 +17,6 @@ final class UpNextCardView: UIView {
     private let ringLayer = CAShapeLayer()
     private let ringTrack = CAShapeLayer()
 
-    private var countdownSeconds = 12
     private var remaining = 12
     private var timer: Timer?
     private var loadTask: Task<Void, Never>?
@@ -31,6 +28,14 @@ final class UpNextCardView: UIView {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // Applied here, not in build(): Shadow.apply only sets an explicit
+        // shadowPath when bounds are non-zero, and a pathless radius-44
+        // shadow re-renders from alpha every frame of the slide-in.
+        Shadow.deep.apply(to: layer)
+    }
 
     deinit {
         timer?.invalidate()
@@ -44,7 +49,6 @@ final class UpNextCardView: UIView {
         // Frosted-glass backing instead of a flat panel.
         glass.translatesAutoresizingMaskIntoConstraints = false
         addSubview(glass)
-        Shadow.deep.apply(to: layer)
         translatesAutoresizingMaskIntoConstraints = false
 
         thumbnail.contentMode = .scaleAspectFill
@@ -122,7 +126,6 @@ final class UpNextCardView: UIView {
 
     /// Starts the auto-play countdown. The ring drains over `seconds`.
     func startCountdown(seconds: Int = 12) {
-        countdownSeconds = seconds
         remaining = seconds
         layoutIfNeeded()
         setupRing()

@@ -21,7 +21,7 @@ final class CollectionViewController: UIViewController {
     private let horizontalPad: CGFloat = Layout.screenPadding
 
     /// In-flight async work, cancelled on dealloc.
-    private var tasks: [Task<Void, Never>] = []
+    private var tasks: [UUID: Task<Void, Never>] = [:]
 
     init(item: JellyfinItem) {
         self.item = item
@@ -30,11 +30,18 @@ final class CollectionViewController: UIViewController {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    deinit { tasks.forEach { $0.cancel() } }
+    deinit { tasks.values.forEach { $0.cancel() } }
 
+    /// Tracks a task for cancellation on dealloc; the task removes its own
+    /// handle when it finishes (completed tasks are never "cancelled", so
+    /// pruning by isCancelled never shrank the array).
     private func track(_ task: Task<Void, Never>) {
-        tasks.removeAll { $0.isCancelled }
-        tasks.append(task)
+        let id = UUID()
+        tasks[id] = task
+        Task { [weak self] in
+            _ = await task.value
+            self?.tasks.removeValue(forKey: id)
+        }
     }
 
     override func viewDidLoad() {
@@ -84,7 +91,7 @@ final class CollectionViewController: UIViewController {
 
         // Load backdrop — fades up like the movie/series pages instead of
         // popping in fully formed.
-        let url = JellyfinAPI.shared.imageURL(itemId: item.id, imageType: "Backdrop", maxWidth: 1920)
+        let url = JellyfinAPI.shared.imageURL(itemId: item.id, imageType: "Backdrop", maxWidth: 2560)
         track(Task { [weak self] in
             let image = await ImageLoader.shared.loadImage(from: url)
             guard let self, !Task.isCancelled else { return }

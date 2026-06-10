@@ -101,6 +101,11 @@ final class HeroBannerView: UIView {
         titleLabel.layer.shadowRadius = 14
         titleLabel.layer.shadowOpacity = 0.6
         titleLabel.layer.shadowOffset = CGSize(width: 0, height: 4)
+        // Text shadows have no usable shadowPath, so CA would re-derive them
+        // from the glyph alpha on every frame of the cycle/cascade animations.
+        // Rasterizing caches the label+shadow as one bitmap between changes.
+        titleLabel.layer.shouldRasterize = true
+        titleLabel.layer.rasterizationScale = UIScreen.main.scale
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         cardView.addSubview(titleLabel)
 
@@ -117,6 +122,8 @@ final class HeroBannerView: UIView {
         overviewLabel.layer.shadowRadius = 8
         overviewLabel.layer.shadowOpacity = 0.5
         overviewLabel.layer.shadowOffset = CGSize(width: 0, height: 2)
+        overviewLabel.layer.shouldRasterize = true
+        overviewLabel.layer.rasterizationScale = UIScreen.main.scale
         overviewLabel.translatesAutoresizingMaskIntoConstraints = false
         cardView.addSubview(overviewLabel)
 
@@ -224,6 +231,14 @@ final class HeroBannerView: UIView {
     // MARK: - Data
 
     func setItems(_ items: [JellyfinItem]) {
+        // Home feeds the hero once per arriving row (resume, movies, shows).
+        // Identical content must not restart anything, and a grown list must
+        // not snap the user back to slide 0 mid-cycle — extend in place.
+        let oldIds = self.items.map(\.id)
+        let newIds = items.map(\.id)
+        guard oldIds != newIds else { return }
+        let isExtension = !oldIds.isEmpty && Array(newIds.prefix(oldIds.count)) == oldIds
+
         self.items = items
         guard !items.isEmpty else {
             isHidden = true
@@ -232,8 +247,24 @@ final class HeroBannerView: UIView {
 
         isHidden = false
         buildDots()
-        showItem(at: 0, animated: false)
+        if isExtension {
+            updateDots()        // keep the current slide; just widen the rail
+            prefetchNextBackdrop()
+        } else {
+            showItem(at: 0, animated: false)
+        }
         startTimer()
+    }
+
+    /// Warms the next slide's backdrop so each 8s cycle lands on a cache hit
+    /// instead of paying the network mid-transition.
+    private func prefetchNextBackdrop() {
+        guard items.count > 1 else { return }
+        let next = items[(currentIndex + 1) % items.count]
+        let id = next.seriesId ?? next.id
+        if let url = JellyfinAPI.shared.imageURL(itemId: id, imageType: "Backdrop", maxWidth: 2560) {
+            Task { _ = await ImageLoader.shared.loadImage(from: url) }
+        }
     }
 
     // MARK: - Display
@@ -248,8 +279,8 @@ final class HeroBannerView: UIView {
         loadTask?.cancel()
         loadTask = Task {
             let backdropItemId = item.seriesId ?? item.id
-            let backdropURL = JellyfinAPI.shared.imageURL(itemId: backdropItemId, imageType: "Backdrop", maxWidth: 1920)
-                ?? JellyfinAPI.shared.imageURL(itemId: item.id, imageType: "Backdrop", maxWidth: 1920)
+            let backdropURL = JellyfinAPI.shared.imageURL(itemId: backdropItemId, imageType: "Backdrop", maxWidth: 2560)
+                ?? JellyfinAPI.shared.imageURL(itemId: item.id, imageType: "Backdrop", maxWidth: 2560)
 
             let logoItemId = item.seriesId ?? item.id
             let logoURL = JellyfinAPI.shared.imageURL(itemId: logoItemId, imageType: "Logo", maxWidth: 1000)
@@ -315,6 +346,7 @@ final class HeroBannerView: UIView {
                 }
             }
             self.startKenBurns()
+            self.prefetchNextBackdrop()
         }
     }
 
@@ -398,6 +430,19 @@ final class HeroBannerView: UIView {
             guard !self.containsFocusedView, self.scrollOffset < 200, !self.isObscured else { return }
             let next = (self.currentIndex + 1) % self.items.count
             self.showItem(at: next, animated: true)
+        }
+    }
+
+    /// No window, no timer — a detached hero must not keep waking the run
+    /// loop every 8 seconds. (While merely hidden in a kept-alive page, the
+    /// `isObscured` guard in the tick already makes it a no-op.)
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil {
+            cycleTimer?.invalidate()
+            cycleTimer = nil
+        } else if cycleTimer == nil, items.count > 1 {
+            startTimer()
         }
     }
 

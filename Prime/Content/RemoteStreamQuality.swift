@@ -45,7 +45,12 @@ enum RemoteStreamQuality: Int, CaseIterable {
     }
 
     static var current: RemoteStreamQuality {
-        RemoteStreamQuality(rawValue: UserDefaults.standard.integer(forKey: PrimeKeys.remoteQuality)) ?? .high
+        // integer(forKey:) returns 0 for an UNSET key, and 0 is a valid
+        // rawValue (.maximum) — so the `?? .high` fallback never fired and
+        // fresh installs streamed remote at 200 Mbps with no width cap.
+        // "Nothing stored" must resolve to the intended default explicitly.
+        guard UserDefaults.standard.object(forKey: PrimeKeys.remoteQuality) != nil else { return .high }
+        return RemoteStreamQuality(rawValue: UserDefaults.standard.integer(forKey: PrimeKeys.remoteQuality)) ?? .high
     }
 
     func save() {

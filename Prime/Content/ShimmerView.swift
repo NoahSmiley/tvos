@@ -4,7 +4,6 @@ import UIKit
 final class ShimmerView: UIView {
 
     private let gradientLayer = CAGradientLayer()
-    private var isAnimating = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -31,12 +30,14 @@ final class ShimmerView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         gradientLayer.frame = CGRect(x: -bounds.width, y: 0, width: bounds.width * 3, height: bounds.height)
-        if !isAnimating { startAnimating() }
+        startAnimatingIfNeeded()
     }
 
-    func startAnimating() {
-        guard !isAnimating else { return }
-        isAnimating = true
+    /// tvOS strips CAAnimations when the app suspends; a Bool flag would go
+    /// stale and leave returning skeletons frozen. The layer itself is the
+    /// source of truth — restart whenever the animation is missing.
+    private func startAnimatingIfNeeded() {
+        guard gradientLayer.animation(forKey: "shimmer") == nil else { return }
 
         let animation = CABasicAnimation(keyPath: "transform.translation.x")
         animation.fromValue = -bounds.width
@@ -47,9 +48,9 @@ final class ShimmerView: UIView {
         gradientLayer.add(animation, forKey: "shimmer")
     }
 
-    func stopAnimating() {
-        isAnimating = false
-        gradientLayer.removeAllAnimations()
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { startAnimatingIfNeeded() }
     }
 }
 
@@ -89,18 +90,6 @@ extension ShimmerView {
         NSLayoutConstraint.activate([
             view.widthAnchor.constraint(equalToConstant: width),
             view.heightAnchor.constraint(equalToConstant: height)
-        ])
-        return view
-    }
-
-    /// Creates a circular skeleton (for cast headshots)
-    static func circleSkeleton(size: CGFloat = 90) -> ShimmerView {
-        let view = ShimmerView()
-        view.layer.cornerRadius = size / 2
-        view.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            view.widthAnchor.constraint(equalToConstant: size),
-            view.heightAnchor.constraint(equalToConstant: size)
         ])
         return view
     }
