@@ -159,6 +159,19 @@ final class DetailViewController: UIViewController {
     private var editorialCascadeViews: [UIView] = []
     private var didAnimateIn = false
 
+    /// Shows logo OR text title — whichever the fetch resolved to. If the
+    /// entrance cascade has already revealed the (empty) title zone, the
+    /// representation fades in on its own; otherwise the cascade carries it.
+    private func revealTitleRepresentation(_ view: UIView) {
+        view.isHidden = false
+        guard didAnimateIn else { return }
+        view.alpha = 0
+        UIView.animate(withDuration: 0.35, delay: 0,
+                       options: [.curveEaseOut, .allowUserInteraction]) {
+            view.alpha = 1
+        }
+    }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         guard !didAnimateIn else { return }
@@ -312,6 +325,10 @@ final class DetailViewController: UIViewController {
         titleLabel.layer.shadowOpacity = 0.6
         titleLabel.layer.shadowOffset = CGSize(width: 0, height: 3)
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        // Hidden until the logo fetch resolves: showing the text title and
+        // then swapping it for the logo artwork reads as a flash. The zone
+        // reveals whichever representation wins, exactly once.
+        titleLabel.isHidden = true
         titleZone.addSubview(titleLabel)
 
         NSLayoutConstraint.activate([
@@ -427,21 +444,18 @@ final class DetailViewController: UIViewController {
         let logoURL = JellyfinAPI.shared.imageURL(itemId: logoId, imageType: "Logo", maxWidth: 800)
         track(Task { [weak self] in
             let logo = await ImageLoader.shared.loadImage(from: logoURL)
-            guard let self, !Task.isCancelled, let logo else { return }
+            guard let self, !Task.isCancelled else { return }
 
-            // Set width based on actual aspect ratio so view fits tightly (no centering gap)
-            let aspect = logo.size.width / logo.size.height
-            let targetWidth = min(150 * aspect, 560)
-            self.logoImageView.widthAnchor.constraint(equalToConstant: targetWidth).isActive = true
-
-            // Cross-dissolve text -> logo inside the fixed title zone.
-            if let zone = self.logoImageView.superview {
-                UIView.transition(with: zone, duration: 0.35,
-                                  options: [.transitionCrossDissolve, .allowUserInteraction]) {
-                    self.logoImageView.image = logo
-                    self.logoImageView.isHidden = false
-                    self.titleLabel.isHidden = true
-                }
+            if let logo {
+                // Set width based on actual aspect ratio so view fits tightly
+                let aspect = logo.size.width / logo.size.height
+                let targetWidth = min(150 * aspect, 560)
+                self.logoImageView.widthAnchor.constraint(equalToConstant: targetWidth).isActive = true
+                self.logoImageView.image = logo
+                self.revealTitleRepresentation(self.logoImageView)
+            } else {
+                // No logo art exists — the text title is the real title.
+                self.revealTitleRepresentation(self.titleLabel)
             }
         })
     }
