@@ -251,16 +251,29 @@ final class XtreamAPI {
 
     // MARK: - XMLTV (whole-guide dump)
 
-    func xmltvURL(prevDays: Int = 1, nextDays: Int = 2) -> URL? {
+    /// NOTE: no prev_days/next_days params — this provider 403s the request
+    /// the moment they're present (verified empirically; bare URL returns
+    /// the full dump).
+    func xmltvURL() -> URL? {
         var components = URLComponents(string: baseURL)
         components?.path = "/xmltv.php"
         components?.queryItems = [
             URLQueryItem(name: "username", value: username),
-            URLQueryItem(name: "password", value: password),
-            URLQueryItem(name: "prev_days", value: "\(prevDays)"),
-            URLQueryItem(name: "next_days", value: "\(nextDays)")
+            URLQueryItem(name: "password", value: password)
         ]
         return components?.url
+    }
+
+    /// Full multi-day listing for one channel (get_simple_data_table) —
+    /// the deep on-demand source the guide uses for rows the bulk dump
+    /// didn't cover. Same response shape as get_short_epg.
+    func getFullEPG(streamId: Int) async throws -> [XtreamEPGEntry] {
+        let extraParams = [URLQueryItem(name: "stream_id", value: "\(streamId)")]
+        guard let url = apiURL(action: "get_simple_data_table", extraParams: extraParams) else {
+            throw XtreamError.invalidURL
+        }
+        let response: XtreamEPGResponse = try await request(url)
+        return response.epgListings
     }
 
     // MARK: - Account handshake

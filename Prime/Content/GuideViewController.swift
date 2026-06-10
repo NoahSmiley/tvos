@@ -35,6 +35,17 @@ final class GuideViewController: UIViewController {
     private var masterOffset: CGFloat = 90 * GuideViewController.scale
     private var nowLineTimer: Timer?
 
+    // Details header — names whatever the focus is on (channel, program,
+    // time, synopsis). The YouTube TV pattern; without it a grid of blocks
+    // never tells you where you are.
+    private let detailLogo = UIImageView()
+    private let detailChannelLabel = UILabel()
+    private let detailTitleLabel = UILabel()
+    private let detailMetaLabel = UILabel()
+    private let detailDescLabel = UILabel()
+    private var detailLogoTask: Task<Void, Never>?
+    private weak var highlightedRow: GuideRowCell?
+
     init(sections: [(name: String, streams: [XtreamStream])],
          fallbackIcons: [Int: URL],
          onPlayLive: @escaping (XtreamStream) -> Void,
@@ -155,6 +166,98 @@ final class GuideViewController: UIViewController {
             filterStack.centerYAnchor.constraint(equalTo: title.centerYAnchor),
             filterStack.leadingAnchor.constraint(equalTo: title.trailingAnchor, constant: 44)
         ])
+
+        buildDetailHeader(below: title)
+    }
+
+    private func buildDetailHeader(below title: UIView) {
+        detailLogo.contentMode = .scaleAspectFit
+        detailLogo.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(detailLogo)
+
+        detailChannelLabel.font = AppTheme.font(17, weight: .semibold)
+        detailChannelLabel.textColor = UIColor(white: 0.5, alpha: 1)
+        detailChannelLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(detailChannelLabel)
+
+        detailTitleLabel.font = AppTheme.font(32, weight: .bold)
+        detailTitleLabel.textColor = .white
+        detailTitleLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(detailTitleLabel)
+
+        detailMetaLabel.font = AppTheme.font(19, weight: .medium)
+        detailMetaLabel.textColor = UIColor(white: 0.55, alpha: 1)
+        detailMetaLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(detailMetaLabel)
+
+        detailDescLabel.font = AppTheme.font(19)
+        detailDescLabel.textColor = UIColor(white: 0.62, alpha: 1)
+        detailDescLabel.numberOfLines = 2
+        detailDescLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(detailDescLabel)
+
+        NSLayoutConstraint.activate([
+            detailLogo.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Layout.screenPadding),
+            detailLogo.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 30),
+            detailLogo.widthAnchor.constraint(equalToConstant: 88),
+            detailLogo.heightAnchor.constraint(equalToConstant: 60),
+
+            detailChannelLabel.leadingAnchor.constraint(equalTo: detailLogo.trailingAnchor, constant: 20),
+            detailChannelLabel.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 28),
+
+            detailTitleLabel.leadingAnchor.constraint(equalTo: detailLogo.trailingAnchor, constant: 20),
+            detailTitleLabel.topAnchor.constraint(equalTo: detailChannelLabel.bottomAnchor, constant: 2),
+            detailTitleLabel.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -600),
+
+            detailMetaLabel.leadingAnchor.constraint(equalTo: detailTitleLabel.trailingAnchor, constant: 24),
+            detailMetaLabel.firstBaselineAnchor.constraint(equalTo: detailTitleLabel.firstBaselineAnchor),
+
+            detailDescLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Layout.screenPadding + 1060),
+            detailDescLabel.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 28),
+            detailDescLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -Layout.trailingPadding)
+        ])
+    }
+
+    /// Focus landed on a row/block — rewrite the header and track the chip.
+    private func showDetails(stream: XtreamStream, cleanName: String,
+                             program: LiveProgram?, fallbackIcon: URL?,
+                             in cell: GuideRowCell) {
+        if highlightedRow !== cell {
+            highlightedRow?.setRowHighlighted(false)
+            cell.setRowHighlighted(true)
+            highlightedRow = cell
+        }
+
+        detailChannelLabel.attributedText = NSAttributedString(
+            string: cleanName.uppercased(), attributes: [.kern: 1.6])
+        detailTitleLabel.text = program?.title ?? "No guide data"
+        if let program {
+            let f = XtreamAPI.epgDisplayFormatter
+            var meta = "\(f.string(from: program.start)) – \(f.string(from: program.end))"
+            if program.isOnNow, let mins = program.minutesRemaining { meta += "  ·  \(mins)m left" }
+            if program.isPast, stream.hasArchive { meta += "  ·  ⏱ Catch up" }
+            detailMetaLabel.text = meta
+            detailDescLabel.text = (program.desc == program.title) ? nil : program.desc
+        } else {
+            detailMetaLabel.text = nil
+            detailDescLabel.text = nil
+        }
+
+        detailLogoTask?.cancel()
+        let iconStr = stream.streamIcon ?? ""
+        let isGeneric = iconStr.lowercased().contains("/4k.png")
+        guard let url = isGeneric ? fallbackIcon : URL(string: iconStr) else {
+            detailLogo.image = nil
+            return
+        }
+        detailLogoTask = Task { [weak self] in
+            let img = await ImageLoader.shared.loadImage(from: url)
+            guard let self, !Task.isCancelled, let img else { return }
+            let (isDark, _) = await ImageLoader.cachedLogoAnalysis(for: img, key: url.absoluteString)
+            guard !Task.isCancelled else { return }
+            self.detailLogo.image = isDark ? img.withRenderingMode(.alwaysTemplate) : img
+            self.detailLogo.tintColor = isDark ? .white : nil
+        }
     }
 
     @objc private func filterTapped(_ sender: UIButton) {
@@ -207,7 +310,7 @@ final class GuideViewController: UIViewController {
         }
 
         NSLayoutConstraint.activate([
-            rulerScroll.topAnchor.constraint(equalTo: view.topAnchor, constant: 140),
+            rulerScroll.topAnchor.constraint(equalTo: view.topAnchor, constant: 252),
             rulerScroll.leadingAnchor.constraint(equalTo: view.leadingAnchor,
                                                  constant: Layout.screenPadding + Self.chipWidth + 16),
             rulerScroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -234,7 +337,7 @@ final class GuideViewController: UIViewController {
         view.addSubview(collectionView)
 
         NSLayoutConstraint.activate([
-            collectionView.topAnchor.constraint(equalTo: view.topAnchor, constant: 180),
+            collectionView.topAnchor.constraint(equalTo: view.topAnchor, constant: 292),
             collectionView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Layout.screenPadding),
             collectionView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             collectionView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
@@ -251,7 +354,7 @@ final class GuideViewController: UIViewController {
         let x = Layout.screenPadding + Self.chipWidth + 16 + minutes * Self.scale - masterOffset
         let visible = x >= Layout.screenPadding + Self.chipWidth
         nowLine.isHidden = !visible
-        nowLine.frame = CGRect(x: x, y: 174, width: 2, height: view.bounds.height - 174)
+        nowLine.frame = CGRect(x: x, y: 286, width: 2, height: view.bounds.height - 286)
     }
 
     /// Focus landed on a block starting at `start` — slide the whole grid so
@@ -311,8 +414,36 @@ extension GuideViewController: UICollectionViewDataSource, UICollectionViewDeleg
                        programs: programs, windowStart: windowStart, windowEnd: windowEnd,
                        timeOffset: masterOffset)
         cell.tag = programs.isEmpty ? 0 : 1
-        cell.onBlockFocused = { [weak self] start in self?.focusMoved(toBlockAt: start) }
+        cell.onBlockFocused = { [weak self, weak cell] start, program in
+            guard let self, let cell else { return }
+            if let start { self.focusMoved(toBlockAt: start) }
+            self.showDetails(stream: channel.stream, cleanName: channel.cleanName,
+                             program: program,
+                             fallbackIcon: self.fallbackIcons[channel.stream.streamId],
+                             in: cell)
+        }
         cell.onBlockSelected = { [weak self] stream, program in self?.blockSelected(stream: stream, program: program) }
+
+        // Empty row: pull this channel's full listing on demand — data
+        // arrives exactly where the user is looking instead of whenever the
+        // global sweep gets around to it.
+        if programs.isEmpty {
+            let streamId = channel.stream.streamId
+            Task { [weak self] in
+                guard await EPGStore.shared.fetchDeep(streamId: streamId) else { return }
+                await MainActor.run {
+                    guard let self else { return }
+                    for path in self.collectionView.indexPathsForVisibleItems
+                    where path.item < self.channels.count
+                        && self.channels[path.item].stream.streamId == streamId {
+                        if let cell = self.collectionView.cellForItem(at: path),
+                           !cell.containsFocusedView {
+                            self.collectionView.reloadItems(at: [path])
+                        }
+                    }
+                }
+            }
+        }
         return cell
     }
 }
@@ -325,7 +456,7 @@ private final class GuideRowCell: UICollectionViewCell {
 
     static let reuseId = "GuideRowCell"
 
-    var onBlockFocused: ((Date) -> Void)?
+    var onBlockFocused: ((Date?, LiveProgram?) -> Void)?
     var onBlockSelected: ((XtreamStream, LiveProgram) -> Void)?
 
     private let chip = UIView()
@@ -403,6 +534,17 @@ private final class GuideRowCell: UICollectionViewCell {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    /// The channel column tracks your row — chip brightens while any block
+    /// in this row holds focus.
+    func setRowHighlighted(_ highlighted: Bool) {
+        chip.backgroundColor = highlighted ? UIColor(white: 0.16, alpha: 1)
+                                           : UIColor(white: 0.07, alpha: 1)
+        chip.layer.borderColor = highlighted
+            ? UIColor(white: 1, alpha: 0.35).cgColor
+            : AppTheme.hairline.cgColor
+        nameLabel.textColor = highlighted ? .white : UIColor(white: 0.75, alpha: 1)
+    }
+
     func configure(stream: XtreamStream, cleanName: String, fallbackIcon: URL?,
                    programs: [LiveProgram], windowStart: Date, windowEnd: Date,
                    timeOffset: CGFloat) {
@@ -439,8 +581,9 @@ private final class GuideRowCell: UICollectionViewCell {
 
         let rowHeight: CGFloat = 96
         if programs.isEmpty {
-            // No guide data: one full-width quiet block that tunes live.
-            let block = GuideBlockButton(program: nil, stream: stream)
+            // No guide data: one full-width quiet block that tunes live —
+            // titled with the CHANNEL name so the wall stays scannable.
+            let block = GuideBlockButton(program: nil, stream: stream, channelName: cleanName)
             block.frame = CGRect(x: 0, y: 0, width: totalMinutes * scale, height: rowHeight)
             wire(block)
             blockContent.addSubview(block)
@@ -449,7 +592,7 @@ private final class GuideRowCell: UICollectionViewCell {
                 let startMin = CGFloat(max(0, program.start.timeIntervalSince(windowStart) / 60))
                 let endMin = CGFloat(min(totalMinutes, program.end.timeIntervalSince(windowStart) / 60))
                 guard endMin > startMin else { continue }
-                let block = GuideBlockButton(program: program, stream: stream)
+                let block = GuideBlockButton(program: program, stream: stream, channelName: cleanName)
                 block.frame = CGRect(x: startMin * scale, y: 0,
                                      width: max(40, (endMin - startMin) * scale - 4), height: rowHeight)
                 wire(block)
@@ -463,7 +606,7 @@ private final class GuideRowCell: UICollectionViewCell {
     }
 
     private func wire(_ block: GuideBlockButton) {
-        block.onFocus = { [weak self] start in self?.onBlockFocused?(start) }
+        block.onFocus = { [weak self] program in self?.onBlockFocused?(program?.start, program) }
         block.onSelect = { [weak self] stream, program in self?.onBlockSelected?(stream, program) }
     }
 
@@ -492,7 +635,7 @@ private final class GuideRowCell: UICollectionViewCell {
 
 private final class GuideBlockButton: UIButton {
 
-    var onFocus: ((Date) -> Void)?
+    var onFocus: ((LiveProgram?) -> Void)?
     var onSelect: ((XtreamStream, LiveProgram) -> Void)?
 
     private let program: LiveProgram?
@@ -501,7 +644,7 @@ private final class GuideBlockButton: UIButton {
     private var titleLeading: NSLayoutConstraint?
     private var timeLeading: NSLayoutConstraint?
 
-    init(program: LiveProgram?, stream: XtreamStream) {
+    init(program: LiveProgram?, stream: XtreamStream, channelName: String) {
         self.program = program
         self.stream = stream
         super.init(frame: .zero)
@@ -523,7 +666,7 @@ private final class GuideBlockButton: UIButton {
         }
 
         let title = UILabel()
-        title.text = program?.title ?? "Live programming"
+        title.text = program?.title ?? channelName
         title.font = AppTheme.font(20, weight: onNow ? .semibold : .medium)
         title.textColor = isPast ? UIColor(white: 0.45, alpha: 1)
             : (onNow ? .white : UIColor(white: 0.6, alpha: 1))
@@ -537,6 +680,8 @@ private final class GuideBlockButton: UIButton {
             var text = f.string(from: program.start)
             if isPast && stream.hasArchive { text = "⏱ " + text }
             time.text = text
+        } else {
+            time.text = "Loading guide…"
         }
         time.font = AppTheme.font(16)
         time.textColor = UIColor(white: 0.42, alpha: 1)
@@ -602,8 +747,8 @@ private final class GuideBlockButton: UIButton {
             }
         }, completion: nil)
 
-        if isFocused, let program {
-            onFocus?(program.start)
+        if isFocused {
+            onFocus?(program)
         }
     }
 }

@@ -66,17 +66,46 @@ final class EPGStore {
     }
 
     private func refresh() async -> Bool {
-        guard let url = XtreamAPI.shared.xmltvURL(prevDays: 1, nextDays: 2) else { return false }
-        do {
-            let (data, response) = try await URLSession.shared.data(from: url)
-            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
-                  !data.isEmpty else {
-                Log.error(.xtream, "xmltv fetch failed: HTTP \((response as? HTTPURLResponse)?.statusCode ?? -1)")
-                return false
+        guard let url = XtreamAPI.shared.xmltvURL() else { return false }
+        // The dump covers the provider's ENTIRE catalog (tens of MB, tens of
+        // thousands of channels). Stream it from disk and keep only channels
+        // someone has registered interest in.
+        lock.lock()
+        let allowed = Set(streamToChannelId.values)
+        lock.unlock()
+        guard !allowed.isEmpty else { return false }
+
+        // The provider 403s sporadically (anti-hammer, flaky edges) — the
+        // same request succeeds moments later. Retry with backoff before
+        // surrendering to the per-channel fallback.
+        var request = URLRequest(url: url)
+        request.setValue("okhttp/4.9.3", forHTTPHeaderField: "User-Agent")
+        request.timeoutInterval = 120
+
+        var fileURL: URL?
+        for (attempt, delay) in [(1, 0.0), (2, 8.0), (3, 30.0)] {
+            if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
+            do {
+                let (tempURL, response) = try await URLSession.shared.download(for: request)
+                let code = (response as? HTTPURLResponse)?.statusCode ?? -1
+                if (200...299).contains(code) {
+                    fileURL = tempURL
+                    break
+                }
+                try? FileManager.default.removeItem(at: tempURL)
+                Log.error(.xtream, "xmltv attempt \(attempt): HTTP \(code)")
+            } catch {
+                Log.error(.xtream, "xmltv attempt \(attempt): \(error)")
             }
-            Log.info(.xtream, "xmltv: \(data.count / 1024)KB downloaded, parsing…")
+        }
+        guard let fileURL else { return false }
+
+        do {
+            defer { try? FileManager.default.removeItem(at: fileURL) }
+            let size = (try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? Int) ?? 0
+            Log.info(.xtream, "xmltv: \(size / 1_048_576)MB downloaded, parsing \(allowed.count) channels…")
             let parsed = await Task.detached(priority: .userInitiated) {
-                XMLTVParser.parse(data)
+                XMLTVParser.parse(contentsOf: fileURL, allowedChannels: allowed)
             }.value
             guard !parsed.isEmpty else {
                 Log.error(.xtream, "xmltv parsed to zero channels")
@@ -99,6 +128,48 @@ final class EPGStore {
             Log.error(.xtream, "xmltv fetch failed: \(error)")
             return false
         }
+    }
+
+    // MARK: - Targeted fetches
+
+    /// Light path for small surfaces (Home's recents row): per-stream
+    /// now/next via get_short_epg, no 90MB dump on app launch.
+    func hydrate(streams: [XtreamStream]) async {
+        register(streams: streams)
+        await withTaskGroup(of: Void.self) { group in
+            for stream in streams where programs(forStream: stream.streamId).isEmpty {
+                group.addTask {
+                    let entries = await XtreamAPI.shared.getCachedEPG(streamId: stream.streamId)
+                    if !entries.isEmpty {
+                        self.mergeFallback(streamId: stream.streamId, entries: entries)
+                    }
+                }
+            }
+        }
+    }
+
+    private var deepInFlight = Set<Int>()
+
+    /// Deep multi-day listing for one channel (guide rows the dump missed).
+    /// Returns true when new data landed.
+    func fetchDeep(streamId: Int) async -> Bool {
+        lock.lock()
+        if deepInFlight.contains(streamId) {
+            lock.unlock()
+            return false
+        }
+        deepInFlight.insert(streamId)
+        lock.unlock()
+        defer {
+            lock.lock()
+            deepInFlight.remove(streamId)
+            lock.unlock()
+        }
+
+        guard let entries = try? await XtreamAPI.shared.getFullEPG(streamId: streamId),
+              !entries.isEmpty else { return false }
+        mergeFallback(streamId: streamId, entries: entries)
+        return true
     }
 
     /// Fallback merge from the per-channel get_short_epg path.
@@ -183,9 +254,10 @@ final class EPGStore {
 /// tens of MB — XMLParser streams; we never materialize a DOM.
 private final class XMLTVParser: NSObject, XMLParserDelegate {
 
-    static func parse(_ data: Data) -> [String: [LiveProgram]] {
-        let parser = XMLParser(data: data)
+    static func parse(contentsOf url: URL, allowedChannels: Set<String>) -> [String: [LiveProgram]] {
+        guard let parser = XMLParser(contentsOf: url) else { return [:] }
         let delegate = XMLTVParser()
+        delegate.allowed = allowedChannels
         parser.delegate = delegate
         parser.parse()
         var result = delegate.programs
@@ -195,6 +267,7 @@ private final class XMLTVParser: NSObject, XMLParserDelegate {
         return result
     }
 
+    fileprivate var allowed: Set<String> = []
     private var programs: [String: [LiveProgram]] = [:]
 
     private var currentChannel: String?
@@ -232,8 +305,11 @@ private final class XMLTVParser: NSObject, XMLParserDelegate {
                 qualifiedName: String?, attributes: [String: String] = [:]) {
         switch name {
         case "programme":
+            // Skip programmes for channels nobody registered — the dump is
+            // the provider's whole catalog and would swamp memory.
+            guard let channel = attributes["channel"], allowed.contains(channel) else { return }
             inProgramme = true
-            currentChannel = attributes["channel"]
+            currentChannel = channel
             currentStart = Self.parseDate(attributes["start"])
             currentEnd = Self.parseDate(attributes["stop"])
             currentTitle = ""
