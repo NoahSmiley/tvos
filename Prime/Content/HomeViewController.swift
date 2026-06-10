@@ -334,6 +334,9 @@ final class HomeViewController: UIViewController {
         heroItems = Array(heroItems.prefix(6))
         heroBanner.isHidden = false
         heroBanner.setItems(heroItems)
+        // The page is focusable now — end the boot state (focus moves off
+        // the collapsed rail onto the hero).
+        (parent as? RootViewController)?.contentDidBecomeFocusable()
     }
 
     // MARK: - Error State

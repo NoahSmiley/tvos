@@ -12,9 +12,16 @@ final class RootViewController: UIViewController {
     private let expandedWidth: CGFloat = 400
     private let collapsedWidth: CGFloat = 88
 
-    private(set) var isSidebarExpanded = true
+    private(set) var isSidebarExpanded = false
     private var focusIsInSidebar = true
     private var suppressSidebarExpand = false
+
+    /// False until content first becomes focusable. During boot, focus has
+    /// to rest on the rail (nothing else exists yet) — but the rail must NOT
+    /// expand over the loading page; the app opens on the home screen, not
+    /// in the nav drawer.
+    private var hasBootstrappedFocus = false
+    private var didApplyInitialSidebarState = false
 
     private var currentContentVC: UIViewController?
     private var currentDestination: SidebarDestination?
@@ -57,6 +64,24 @@ final class RootViewController: UIViewController {
         super.viewDidLayoutSubviews()
         backdrop.frame = view.bounds
         AmbientBackground.shared.layout()
+        // Apply the collapsed boot state once frames exist (the wordmark
+        // morph computes from live geometry).
+        if !didApplyInitialSidebarState {
+            didApplyInitialSidebarState = true
+            sidebarVC.setSidebarExpanded(false)
+            sidebarVC.setLabelAlpha(0)
+        }
+    }
+
+    /// Called when the content area first has something focusable (the hero
+    /// populated, or an error card appeared): move focus off the rail and
+    /// into the page, ending the boot state.
+    func contentDidBecomeFocusable() {
+        guard !hasBootstrappedFocus else { return }
+        hasBootstrappedFocus = true
+        focusIsInSidebar = false
+        setNeedsFocusUpdate()
+        updateFocusIfNeeded()
     }
 
     private let backdrop = CinematicBackdrop()
@@ -88,8 +113,8 @@ final class RootViewController: UIViewController {
 
     private func setupContentDim() {
         contentDimView.backgroundColor = .black
-        // Boots dimmed — the sidebar starts expanded with focus on Home.
-        contentDimView.alpha = 0.45
+        // Boots clear — the app opens on the home page, rail collapsed.
+        contentDimView.alpha = 0
         contentDimView.isUserInteractionEnabled = false
         contentDimView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(contentDimView)
@@ -108,7 +133,7 @@ final class RootViewController: UIViewController {
         sidebarVC.view.translatesAutoresizingMaskIntoConstraints = false
         sidebarVC.didMove(toParent: self)
 
-        sidebarWidthConstraint = sidebarVC.view.widthAnchor.constraint(equalToConstant: expandedWidth)
+        sidebarWidthConstraint = sidebarVC.view.widthAnchor.constraint(equalToConstant: collapsedWidth)
 
         NSLayoutConstraint.activate([
             sidebarVC.view.topAnchor.constraint(equalTo: view.topAnchor),
@@ -207,6 +232,7 @@ final class RootViewController: UIViewController {
         }
 
         focusIsInSidebar = nextInSidebar
+        if !nextInSidebar { hasBootstrappedFocus = true }
 
         // Update focus guides based on where focus is now
         if nextInSidebar {
@@ -248,7 +274,7 @@ final class RootViewController: UIViewController {
                     }, completion: nil)
                 }
             }
-        } else if nextInSidebar && !isSidebarExpanded {
+        } else if nextInSidebar && !isSidebarExpanded && hasBootstrappedFocus {
             coordinator.addCoordinatedAnimations({
                 self.animateSidebar(expanded: true)
             }, completion: nil)
