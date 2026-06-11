@@ -97,22 +97,25 @@ final class LiveTVHeroView: UIView {
         addSubview(previewView)
 
         // Same scrim language as the Home hero: text always reads.
+        // Strong only where the text actually sits; the right two-thirds of
+        // the frame belongs to the video. (The previous 0.94/0.55-to-75%
+        // grade read as a heavy vignette over the whole preview.)
         leftScrim.colors = [
-            UIColor(white: 0.01, alpha: 0.94).cgColor,
-            UIColor(white: 0.01, alpha: 0.55).cgColor,
+            UIColor(white: 0.01, alpha: 0.86).cgColor,
+            UIColor(white: 0.01, alpha: 0.38).cgColor,
             UIColor.clear.cgColor
         ]
-        leftScrim.locations = [0.0, 0.42, 0.75]
+        leftScrim.locations = [0.0, 0.34, 0.6]
         leftScrim.startPoint = CGPoint(x: 0, y: 0.5)
         leftScrim.endPoint = CGPoint(x: 1, y: 0.5)
         layer.addSublayer(leftScrim)
 
         bottomGradient.colors = [
             UIColor.clear.cgColor,
-            UIColor(white: 0.01, alpha: 0.5).cgColor,
+            UIColor(white: 0.01, alpha: 0.36).cgColor,
             AppTheme.background.cgColor
         ]
-        bottomGradient.locations = [0.0, 0.72, 1.0]
+        bottomGradient.locations = [0.0, 0.78, 1.0]
         layer.addSublayer(bottomGradient)
 
         logoImageView.contentMode = .scaleAspectFit

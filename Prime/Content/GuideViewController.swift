@@ -106,6 +106,12 @@ final class GuideViewController: UIViewController {
                 return cell.tag == 0 && !EPGStore.shared.programs(forStream: id).isEmpty
             }
             if !stale.isEmpty { self.collectionView.reloadItems(at: stale) }
+            // The header seeded before guide data arrived stays "No guide
+            // data" until a block takes focus — refresh it once data lands.
+            if self.detailTitleLabel.text == "No guide data", self.highlightedRow == nil,
+               let first = self.channels.first {
+                self.seedDetails(stream: first.stream, cleanName: first.cleanName)
+            }
         }
     }
 
@@ -444,6 +450,14 @@ final class GuideViewController: UIViewController {
 }
 
 extension GuideViewController: UICollectionViewDataSource, UICollectionViewDelegate {
+
+    /// THE scroll-focus fix: cells are focusable by default, so vertical
+    /// moves focused the invisible row CELL instead of the program blocks
+    /// inside it — no white block, no chip highlight, no header update, and
+    /// select hit a cell nobody was listening to. Blocks own focus.
+    func collectionView(_ collectionView: UICollectionView, canFocusItemAt indexPath: IndexPath) -> Bool {
+        false
+    }
 
     func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
         channels.count
