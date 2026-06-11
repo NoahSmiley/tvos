@@ -163,7 +163,7 @@ final class LiveTVChannelCell: UICollectionViewCell {
         let nameText = NSMutableAttributedString(
             string: cleanName.uppercased(), attributes: [.kern: 1.4])
         if stream.hasArchive {
-            nameText.append(NSAttributedString(string: "  ⏱", attributes: [
+            nameText.append(NSAttributedString(string: "", attributes: [
                 .font: AppTheme.font(12), .foregroundColor: UIColor(white: 0.45, alpha: 1)
             ]))
         }

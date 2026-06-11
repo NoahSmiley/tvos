@@ -1005,7 +1005,22 @@ final class LiveTVViewController: UIViewController {
             RecentChannels.record(s)
             self?.needsRecentsRefresh = true
         }
+        playerVC.onDismiss = { [weak self] in
+            self?.reseedHeroToLastPlayed()
+        }
         presentationHost.present(playerVC, animated: true)
+    }
+
+    /// Back from the player: the billboard is the channel just watched —
+    /// it only changes when focus highlights a different channel.
+    private func reseedHeroToLastPlayed() {
+        guard let last = RecentChannels.load().first else { return }
+        let nowNext = EPGStore.shared.nowNext(forStream: last.streamId)
+        hero.update(stream: last, cleanName: ChannelNames.clean(last.name),
+                    now: nowNext.now, next: nowNext.next,
+                    fallbackIcon: fallbackIcons[last.streamId])
+        hero.setOnscreen(true)
+        refreshRecentsRow()
     }
 
     /// Live Events shelf: searchable by raw name and parsed title, hidden

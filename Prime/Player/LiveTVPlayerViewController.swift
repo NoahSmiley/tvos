@@ -43,6 +43,9 @@ final class LiveTVPlayerViewController: UIViewController {
     private var lastChannelIndex: Int?
 
     var onChannelChanged: ((XtreamStream) -> Void)?
+    /// Fired when the player leaves the screen — the page re-seeds its
+    /// billboard to the channel just watched.
+    var onDismiss: (() -> Void)?
 
     // Quality verification: live decoder measurements drive the Quality
     // info tab, the Feeds tab offers the provider's other quality variants
@@ -134,7 +137,7 @@ final class LiveTVPlayerViewController: UIViewController {
             pausedAtWallClock = Date()
             player.pause()
             Perf.mark("live PAUSED")
-            showPill("  ⏸ PAUSED  ", autoHide: false)
+            showPill("  PAUSED  ", autoHide: false)
             showSurf(withStrip: false)
             surfTimer?.invalidate()   // bar stays up while paused
             return
@@ -149,7 +152,7 @@ final class LiveTVPlayerViewController: UIViewController {
                start: pausedAt.addingTimeInterval(-5),
                durationMinutes: 240) {
             Perf.mark("live RESUME via catch-up, gap=\(Int(gap))s")
-            showPill("  ▶ CATCHING UP FROM WHERE YOU PAUSED  ")
+            showPill("  RESUMING WHERE YOU PAUSED  ")
             let item = AVPlayerItem(url: url)
             statusObserver = item.observe(\.status, options: [.new]) { [weak self] item, _ in
                 if item.status == .readyToPlay {
@@ -160,7 +163,7 @@ final class LiveTVPlayerViewController: UIViewController {
             player.replaceCurrentItem(with: item)
         } else {
             Perf.mark("live RESUME in-buffer, gap=\(Int(gap))s")
-            showPill("  ▶  ")
+            hideVerifyPill()
             player.play()
         }
         pausedAtWallClock = nil
@@ -175,21 +178,8 @@ final class LiveTVPlayerViewController: UIViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        // Self-diagnosis on real hardware: force focus into the player and
-        // report — visibly — whether it actually landed here. If it didn't,
-        // remote presses are routing to the page behind this modal and
-        // that's the whole story.
         setNeedsFocusUpdate()
         updateFocusIfNeeded()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
-            guard let self else { return }
-            let focused = UIScreen.main.focusedView
-            if let focused, focused.isDescendant(of: self.view) {
-                self.showPill("  ✓ REMOTE READY · v35  ")
-            } else {
-                self.showPill("  ⚠ FOCUS OUTSIDE PLAYER (\(type(of: focused ?? UIView()))) — buttons routing elsewhere  ", autoHide: false)
-            }
-        }
         let center = MPRemoteCommandCenter.shared()
         center.togglePlayPauseCommand.isEnabled = true
         remoteTargets.append(center.togglePlayPauseCommand.addTarget { [weak self] _ in
@@ -223,11 +213,13 @@ final class LiveTVPlayerViewController: UIViewController {
         }
         remoteTargets.removeAll()
         surfTimer?.invalidate()
+        barTimer?.invalidate()
         epgTask?.cancel()
         statusObserver?.invalidate()
         qualityMonitor.detach()
         pillTimer?.invalidate()
         player?.pause()
+        onDismiss?()
     }
 
     /// Consume the Menu press so it dismisses the player instead of bubbling
@@ -246,8 +238,20 @@ final class LiveTVPlayerViewController: UIViewController {
                 playPausePressed()
                 return
             }
-            if press.type == .select, !isPanelVisible, !isSurfVisible {
-                showSurf(withStrip: false)
+            if press.type == .select, !isPanelVisible {
+                if isSurfVisible, !stripVisible {
+                    if abs(pendingScrub) > 2 { commitScrub() }
+                    else { playPausePressed() }
+                } else if !isSurfVisible {
+                    showSurf(withStrip: false)
+                }
+                return
+            }
+            if press.type == .leftArrow || press.type == .rightArrow,
+               isSurfVisible, !stripVisible {
+                pendingScrub += press.type == .rightArrow ? 15 : -15
+                surfTimer?.invalidate()
+                refreshControlBar()
                 return
             }
         }
@@ -296,6 +300,7 @@ final class LiveTVPlayerViewController: UIViewController {
         spinner.startAnimating()
 
         // Update channel info on overlay
+        pendingScrub = 0
         currentProgram = nil
         channelInfoLabel.text = cleanName(stream)
         nowPlayingInfoLabel.text = "Loading..."
@@ -501,13 +506,13 @@ final class LiveTVPlayerViewController: UIViewController {
                  (!$0.isVerified && $0.effectiveRank <= measured.feedRank))
             }) {
                 autoAdvancesLeft -= 1
-                showPill("  ● Labeled \(ChannelFeeds.qualityTag(for: currentStream.name).0), measured \(cls) — switching to \(better.displayLabel)  ")
+                showPill("  Labeled \(ChannelFeeds.qualityTag(for: currentStream.name).0), measured \(cls) — switching to \(better.displayLabel)  ")
                 loadStream(better.stream)
                 return
             }
         }
 
-        var text = "  ● \(cls)"
+        var text = "  \(cls)"
         if measured.deliveredMbps > 0 { text += String(format: " · %.1f Mb/s", measured.deliveredMbps) }
         text += " · VERIFIED  "
         showPill(text)
@@ -554,6 +559,11 @@ final class LiveTVPlayerViewController: UIViewController {
     private let progressTrack = UIView()
     private let progressFill = UIView()
     private var progressWidth: NSLayoutConstraint?
+    private let knob = UIView()
+    private let behindLabel = UILabel()
+    /// Uncommitted scrub offset in seconds (swipe or arrows while the bar
+    /// is up); select commits the seek, anything near zero toggles pause.
+    private var pendingScrub: Double = 0
     private let clockLabel = UILabel()
     private let stateBadge = UILabel()
     private var barTimer: Timer?
@@ -650,6 +660,30 @@ final class LiveTVPlayerViewController: UIViewController {
         progressWidth = progressFill.widthAnchor.constraint(equalToConstant: 0)
         progressWidth?.isActive = true
 
+        knob.backgroundColor = .white
+        knob.layer.cornerRadius = 9
+        knob.layer.shadowColor = AppTheme.accent.cgColor
+        knob.layer.shadowOpacity = 0.9
+        knob.layer.shadowRadius = 8
+        knob.layer.shadowOffset = .zero
+        knob.translatesAutoresizingMaskIntoConstraints = false
+        surfOverlay.addSubview(knob)
+
+        behindLabel.font = AppTheme.font(22, weight: .semibold)
+        behindLabel.textColor = AppTheme.accent
+        behindLabel.translatesAutoresizingMaskIntoConstraints = false
+        surfOverlay.addSubview(behindLabel)
+
+        NSLayoutConstraint.activate([
+            knob.centerYAnchor.constraint(equalTo: progressTrack.centerYAnchor),
+            knob.centerXAnchor.constraint(equalTo: progressFill.trailingAnchor),
+            knob.widthAnchor.constraint(equalToConstant: 18),
+            knob.heightAnchor.constraint(equalToConstant: 18),
+
+            behindLabel.leadingAnchor.constraint(equalTo: progressTrack.leadingAnchor),
+            behindLabel.bottomAnchor.constraint(equalTo: progressTrack.topAnchor, constant: -18)
+        ])
+
         NSLayoutConstraint.activate([
             surfOverlay.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             surfOverlay.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -709,6 +743,9 @@ final class LiveTVPlayerViewController: UIViewController {
     // MARK: - Gestures
 
     private func setupGestures() {
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(handleScrubPan))
+        view.addGestureRecognizer(pan)
+
         let swipeUp = UISwipeGestureRecognizer(target: self, action: #selector(handleSwipeUp))
         swipeUp.direction = .up
         view.addGestureRecognizer(swipeUp)
@@ -716,6 +753,20 @@ final class LiveTVPlayerViewController: UIViewController {
         let swipeDown = UISwipeGestureRecognizer(target: self, action: #selector(handleSwipeDown))
         swipeDown.direction = .down
         view.addGestureRecognizer(swipeDown)
+    }
+
+    /// Touch-surface scrubbing while the bar is up: a full swipe across
+    /// the remote pans about half the live window.
+    @objc private func handleScrubPan(_ gesture: UIPanGestureRecognizer) {
+        guard isSurfVisible, !stripVisible, !isPanelVisible,
+              let item = player?.currentItem,
+              let range = item.seekableTimeRanges.last?.timeRangeValue,
+              range.duration.seconds > 10 else { return }
+        let translation = gesture.translation(in: view).x
+        gesture.setTranslation(.zero, in: view)
+        pendingScrub += Double(translation / 1900) * range.duration.seconds * 0.5
+        surfTimer?.invalidate()
+        refreshControlBar()
     }
 
     @objc private func handleSwipeUp() {
@@ -766,21 +817,68 @@ final class LiveTVPlayerViewController: UIViewController {
 
         let paused = player?.timeControlStatus == .paused
         if paused, let since = pausedAtWallClock.map({ Int(Date().timeIntervalSince($0)) }), since >= 1 {
-            stateBadge.text = String(format: "  ⏸ PAUSED · %d:%02d behind  ", since / 60, since % 60)
+            stateBadge.text = String(format: "  PAUSED · %d:%02d BEHIND  ", since / 60, since % 60)
         } else {
-            stateBadge.text = paused ? "  ⏸ PAUSED  " : "  LIVE  "
+            stateBadge.text = paused ? "  PAUSED  " : "  LIVE  "
         }
         stateBadge.backgroundColor = paused ? UIColor(white: 0.25, alpha: 1) : AppTheme.liveRed
 
-        if let program = currentProgram ?? EPGStore.shared.current(forStream: currentStream.streamId) {
+        // The slider is the live buffer window: playhead = where you are,
+        // right edge = the live edge. Scrubbing shifts the playhead before
+        // the seek is committed with select.
+        if let item = player?.currentItem,
+           let range = item.seekableTimeRanges.last?.timeRangeValue,
+           range.duration.seconds > 10 {
+            let start = range.start.seconds
+            let end = start + range.duration.seconds
+            let current = max(start, min(end, item.currentTime().seconds + pendingScrub))
+            let fraction = (current - start) / max(1, end - start)
+            progressTrack.isHidden = false
+            knob.isHidden = false
+            progressWidth?.constant = (1920 - 120) * fraction
+            let behind = end - current
+            if abs(pendingScrub) > 1 {
+                behindLabel.text = String(format: "SEEK %@%d:%02d",
+                                          pendingScrub < 0 ? "-" : "+",
+                                          Int(abs(pendingScrub)) / 60, Int(abs(pendingScrub)) % 60)
+            } else if behind > 8 {
+                behindLabel.text = String(format: "-%d:%02d", Int(behind) / 60, Int(behind) % 60)
+            } else {
+                behindLabel.text = nil
+            }
+        } else if let program = currentProgram ?? EPGStore.shared.current(forStream: currentStream.streamId) {
             let total = program.end.timeIntervalSince(program.start)
             let done = Date().timeIntervalSince(program.start)
             let fraction = total > 0 ? max(0, min(1, done / total)) : 0
             progressTrack.isHidden = false
+            knob.isHidden = true
+            behindLabel.text = nil
             progressWidth?.constant = (1920 - 120) * fraction
         } else {
             progressTrack.isHidden = true
+            knob.isHidden = true
+            behindLabel.text = nil
         }
+    }
+
+    /// Commit a pending scrub: seek within the live window and play.
+    private func commitScrub() {
+        guard let item = player?.currentItem,
+              let range = item.seekableTimeRanges.last?.timeRangeValue else {
+            pendingScrub = 0
+            return
+        }
+        let start = range.start.seconds
+        let end = start + range.duration.seconds
+        let target = max(start, min(end - 2, item.currentTime().seconds + pendingScrub))
+        pendingScrub = 0
+        player?.seek(to: CMTime(seconds: target, preferredTimescale: 600),
+                     toleranceBefore: .zero,
+                     toleranceAfter: CMTime(seconds: 1, preferredTimescale: 600))
+        player?.play()
+        pausedAtWallClock = nil
+        refreshControlBar()
+        scheduleSurfHide()
     }
 
     private func hideSurf() {
@@ -798,7 +896,13 @@ final class LiveTVPlayerViewController: UIViewController {
     private func scheduleSurfHide() {
         surfTimer?.invalidate()
         surfTimer = Timer.scheduledTimer(withTimeInterval: 8, repeats: false) { [weak self] _ in
-            self?.hideSurf()
+            guard let self else { return }
+            // Never hide out from under a paused player or a half-made scrub.
+            if self.player?.timeControlStatus == .paused || abs(self.pendingScrub) > 1 {
+                self.scheduleSurfHide()
+                return
+            }
+            self.hideSurf()
         }
     }
 }

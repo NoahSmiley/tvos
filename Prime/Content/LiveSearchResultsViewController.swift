@@ -82,10 +82,10 @@ final class LiveSearchResultsViewController: UIViewController {
         let when: String
         let badge: String
         if program.isOnNow {
-            badge = "● ON NOW"
+            badge = "ON NOW"
             when = "\(f.string(from: program.start)) – \(f.string(from: program.end))"
         } else if program.isPast {
-            badge = hit.stream.hasArchive ? "⏱ CATCH UP" : "ENDED"
+            badge = hit.stream.hasArchive ? "CATCH UP" : "ENDED"
             when = Self.dayTime(program.start)
         } else {
             badge = "UPCOMING"

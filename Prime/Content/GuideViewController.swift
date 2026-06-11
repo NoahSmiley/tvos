@@ -289,7 +289,7 @@ final class GuideViewController: UIViewController {
             let f = XtreamAPI.epgDisplayFormatter
             var meta = "\(f.string(from: program.start)) – \(f.string(from: program.end))"
             if program.isOnNow, let mins = program.minutesRemaining { meta += "  ·  \(mins)m left" }
-            if program.isPast, stream.hasArchive { meta += "  ·  ⏱ Catch up" }
+            if program.isPast, stream.hasArchive { meta += "  ·  Catch up" }
             detailMetaLabel.text = meta
             detailDescLabel.text = (program.desc == program.title) ? nil : program.desc
         } else {
@@ -692,7 +692,7 @@ private final class GuideRowCell: UICollectionViewCell {
 
         let nameText = NSMutableAttributedString(string: cleanName)
         if stream.hasArchive {
-            nameText.append(NSAttributedString(string: "  ⏱", attributes: [
+            nameText.append(NSAttributedString(string: "", attributes: [
                 .font: AppTheme.font(12), .foregroundColor: UIColor(white: 0.4, alpha: 1)
             ]))
         }
@@ -825,7 +825,7 @@ private final class GuideBlockButton: UIButton {
         if let program {
             let f = XtreamAPI.epgDisplayFormatter
             var text = f.string(from: program.start)
-            if isPast && stream.hasArchive { text = "⏱ " + text }
+            if isPast && stream.hasArchive { text = "REPLAY · " + text }
             time.text = text
         } else {
             time.text = "Loading guide…"
