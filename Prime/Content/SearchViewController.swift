@@ -39,7 +39,27 @@ final class SearchViewController: UIViewController {
         }
         resultsController.onSelectProgram = { [weak self] stream, program in
             guard let self else { return }
-            if program.isOnNow || (!program.isPast) {
+            if !program.isPast, !program.isOnNow {
+                // Future: offer to record it.
+                let f = XtreamAPI.epgDisplayFormatter
+                let alert = UIAlertController(
+                    title: program.title,
+                    message: "Airs \(f.string(from: program.start)) on \(ChannelNames.clean(stream.name))",
+                    preferredStyle: .actionSheet)
+                if stream.hasArchive {
+                    let recorded = DVRStore.isRecorded(streamId: stream.streamId, start: program.start)
+                    alert.addAction(UIAlertAction(title: recorded ? "Recorded" : "Record", style: .default) { _ in
+                        if !recorded { DVRStore.add(stream: stream, program: program) }
+                    })
+                }
+                alert.addAction(UIAlertAction(title: "Watch Channel Live", style: .default) { [weak self] _ in
+                    self?.playLive(stream)
+                })
+                alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+                self.present(alert, animated: true)
+                return
+            }
+            if program.isOnNow {
                 self.playLive(stream)
             } else if stream.hasArchive {
                 guard let url = XtreamAPI.shared.timeshiftURL(

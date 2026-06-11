@@ -42,6 +42,7 @@ final class LiveTVViewController: UIViewController {
     private var dvrObserver: NSObjectProtocol?
     #if DEBUG
     private var bootPlayFired = false
+    private var dvrTestFired = false
     #endif
     /// Dedicated game/PPV feeds currently carrying an event — the finals
     /// and playoff broadcasts the channel lineup can't see.
@@ -243,6 +244,24 @@ final class LiveTVViewController: UIViewController {
         searchButton.addTarget(self, action: #selector(searchTapped), for: .primaryActionTriggered)
         headerRow.addSubview(searchButton)
 
+        var dvrConfig = UIButton.Configuration.plain()
+        dvrConfig.title = "  DVR"
+        dvrConfig.image = UIImage(systemName: "record.circle",
+                                  withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .medium))
+        dvrConfig.baseForegroundColor = UIColor(white: 0.5, alpha: 1)
+        dvrConfig.background.backgroundColor = UIColor(white: 0.08, alpha: 1)
+        dvrConfig.background.cornerRadius = 16
+        dvrConfig.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20)
+        dvrConfig.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attr in
+            var attr = attr
+            attr.font = AppTheme.font(22, weight: .medium)
+            return attr
+        }
+        let dvrButton = UIButton(configuration: dvrConfig)
+        dvrButton.addTarget(self, action: #selector(dvrTapped), for: .primaryActionTriggered)
+        dvrButton.translatesAutoresizingMaskIntoConstraints = false
+        headerRow.addSubview(dvrButton)
+
         var guideConfig = UIButton.Configuration.plain()
         guideConfig.title = "  Guide"
         guideConfig.image = UIImage(systemName: "rectangle.grid.3x2",
@@ -271,7 +290,10 @@ final class LiveTVViewController: UIViewController {
             searchButton.heightAnchor.constraint(equalToConstant: 50),
             guideButton.trailingAnchor.constraint(equalTo: searchButton.leadingAnchor, constant: -16),
             guideButton.centerYAnchor.constraint(equalTo: headerRow.centerYAnchor),
-            guideButton.heightAnchor.constraint(equalToConstant: 50)
+            guideButton.heightAnchor.constraint(equalToConstant: 50),
+            dvrButton.trailingAnchor.constraint(equalTo: guideButton.leadingAnchor, constant: -16),
+            dvrButton.centerYAnchor.constraint(equalTo: headerRow.centerYAnchor),
+            dvrButton.heightAnchor.constraint(equalToConstant: 50)
         ])
         // Pressing up from the billboard's Watch button (far left) must reach
         // these pills (far right) — outside the focus engine's cone. The
@@ -666,6 +688,33 @@ final class LiveTVViewController: UIViewController {
         Perf.mark("buildRows done (\(categorySections.count) sections)")
 
         #if DEBUG
+        if ProcessInfo.processInfo.environment["PRIME_TEST_DVR"] == "1", !dvrTestFired {
+            dvrTestFired = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                guard let self,
+                      let stream = self.categorySections.flatMap(\.streams).first(where: { $0.hasArchive }) else {
+                    Perf.mark("TEST dvr: no archive channel")
+                    return
+                }
+                let now = Date()
+                func prog(_ title: String, _ from: TimeInterval, _ to: TimeInterval) -> LiveProgram {
+                    LiveProgram(title: title, desc: nil,
+                                start: now.addingTimeInterval(from), end: now.addingTimeInterval(to))
+                }
+                DVRStore.add(stream: stream, program: prog("Test Ready", -7200, -3600))
+                DVRStore.add(stream: stream, program: prog("Test Recording", -600, 1200))
+                DVRStore.add(stream: stream, program: prog("Test Scheduled", 3600, 7200))
+                DVRStore.add(stream: stream, program: prog("Test Expired", -86400 * 9, -86400 * 9 + 3600))
+                // Dedupe: re-adding the same program must be a no-op.
+                DVRStore.add(stream: stream, program: prog("Test Ready", -7200, -3600))
+                Perf.mark("TEST dvr seeded count=\(DVRStore.all().count) states=\(DVRStore.all().map(\.stateLabel).joined(separator: ","))")
+                if ProcessInfo.processInfo.environment["PRIME_TEST_DVR_OPEN"] == "1" {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                        self?.dvrTapped()
+                    }
+                }
+            }
+        }
         if ProcessInfo.processInfo.environment["PRIME_BOOT_PLAY_FIRST"] == "1", !bootPlayFired {
             bootPlayFired = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
@@ -979,6 +1028,12 @@ final class LiveTVViewController: UIViewController {
         allStreamsCache[streamId]
             ?? LiveFavorites.load().first(where: { $0.streamId == streamId })
             ?? RecentChannels.load().first(where: { $0.streamId == streamId })
+    }
+
+    @objc private func dvrTapped() {
+        let dvr = DVRViewController(
+            onPlay: { [weak self] rec in self?.openRecording(rec) })
+        (parent as? RootViewController)?.showDetail(dvr)
     }
 
     @objc private func guideTapped() {
