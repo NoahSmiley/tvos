@@ -296,6 +296,16 @@ final class LiveTVPlayerViewController: UIViewController {
                 arrowPressed(direction: press.type == .rightArrow ? 1 : -1)
                 return
             }
+            // D-pad reaches the panels — swipes stay as alternates, but
+            // presses are the one input path that never flakes.
+            if press.type == .downArrow, !isPanelVisible, !stripVisible {
+                showPanel()
+                return
+            }
+            if press.type == .upArrow, !isPanelVisible, isLive, !stripVisible {
+                showSurf(withStrip: true)
+                return
+            }
         }
         super.pressesBegan(presses, with: event)
     }
