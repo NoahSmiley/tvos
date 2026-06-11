@@ -186,7 +186,9 @@ final class LiveTVHeroView: UIView {
         let lead = Layout.screenPadding
 
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: 460),
+            // Tall enough that a 16:9 stream keeps most of its frame —
+            // at 460pt over half of every shot was cropped away.
+            heightAnchor.constraint(equalToConstant: 620),
 
             previewView.topAnchor.constraint(equalTo: topAnchor),
             previewView.leadingAnchor.constraint(equalTo: leadingAnchor),
