@@ -88,6 +88,7 @@ final class LiveTVViewController: UIViewController {
         // Instant open: last session's catalog renders immediately while the
         // network refresh runs behind it — the ~10s blank wait was the
         // provider's channel-list latency paid on every single visit.
+        setupEntryFocusGuide()
         if hydrateFromCatalogCache() {
             loadAllData()
         } else {
@@ -127,10 +128,22 @@ final class LiveTVViewController: UIViewController {
         }
     }
 
-    /// Landing on Live TV puts the cursor on the billboard's Watch button,
-    /// not the toolbar — the hero is the page's center of gravity.
-    override var preferredFocusEnvironments: [UIFocusEnvironment] {
-        hero.isHidden ? super.preferredFocusEnvironments : [hero]
+    /// Entering from the rail is a GEOMETRIC focus move that ignores
+    /// preferred environments and lands on the toolbar. This guide lines
+    /// the left edge, catches the entry, redirects it to the hero, then
+    /// disarms so it never interferes with leaving toward the rail. It
+    /// re-arms whenever focus departs the page.
+    private let entryFocusGuide = UIFocusGuide()
+
+    private func setupEntryFocusGuide() {
+        view.addLayoutGuide(entryFocusGuide)
+        NSLayoutConstraint.activate([
+            entryFocusGuide.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            entryFocusGuide.topAnchor.constraint(equalTo: view.topAnchor),
+            entryFocusGuide.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            entryFocusGuide.widthAnchor.constraint(equalToConstant: 8)
+        ])
+        entryFocusGuide.preferredFocusEnvironments = [hero]
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -149,6 +162,13 @@ final class LiveTVViewController: UIViewController {
     /// logo, title, and page header cropped above the viewport.
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
+        if let next = context.nextFocusedView {
+            if next.isDescendant(of: hero) {
+                entryFocusGuide.isEnabled = false
+            } else if !next.isDescendant(of: view) {
+                entryFocusGuide.isEnabled = true
+            }
+        }
         if let next = context.nextFocusedView, next.isDescendant(of: hero) {
             coordinator.addCoordinatedAnimations({
                 self.scrollView.setContentOffset(.zero, animated: false)
@@ -156,9 +176,10 @@ final class LiveTVViewController: UIViewController {
         }
     }
 
-    /// Entering this page lands on the first shelf — a geometric focus search
-    /// can fail here because the nearest cards sit under the expanded rail.
+    /// Landing on Live TV puts the cursor on the billboard's Watch button —
+    /// the hero is the page's center of gravity; shelves are the fallback.
     override var preferredFocusEnvironments: [UIFocusEnvironment] {
+        if !hero.isHidden { return [hero] }
         if let row = firstPopulatedRow() { return [row] }
         return super.preferredFocusEnvironments
     }
