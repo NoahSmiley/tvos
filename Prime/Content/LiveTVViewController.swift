@@ -37,6 +37,9 @@ final class LiveTVViewController: UIViewController {
     private var recentsRow: LiveTVRowView?
     private var sectionRows: [LiveTVRowView] = []
     private var eventsRow: LiveTVRowView?
+    #if DEBUG
+    private var bootPlayFired = false
+    #endif
     /// Dedicated game/PPV feeds currently carrying an event — the finals
     /// and playoff broadcasts the channel lineup can't see.
     private var eventStreams: [XtreamStream] = []
@@ -491,6 +494,10 @@ final class LiveTVViewController: UIViewController {
                 categorySections.sort { a, b in
                     (order.firstIndex(of: a.name) ?? 99) < (order.firstIndex(of: b.name) ?? 99)
                 }
+                // THE instant-load linchpin: this call was lost in a refactor,
+                // so the snapshot never persisted and every launch paid the
+                // 5-6s network path. Traces don't lie.
+                saveCatalogCache()
                 fallbackIcons = await Self.resolveFallbackIcons(
                     sections: categorySections, catalog: Array(allStreamsCache.values))
 
@@ -617,6 +624,17 @@ final class LiveTVViewController: UIViewController {
         }
         applySearchFilter()
         Perf.mark("buildRows done (\(categorySections.count) sections)")
+
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["PRIME_BOOT_PLAY_FIRST"] == "1", !bootPlayFired {
+            bootPlayFired = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                guard let self, let first = self.categorySections.first?.streams.first else { return }
+                Perf.mark("TEST auto-play \(first.streamId)")
+                self.playStream(first)
+            }
+        }
+        #endif
 
         // Seed the billboard before any card takes focus: last watched, or
         // the first channel on the page.

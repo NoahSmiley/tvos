@@ -67,6 +67,60 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
         setupQualityPanels()
         loadStream(currentStream)
         setupGestures()
+
+        // Play/pause never reaches pressesBegan on an AVPlayerViewController
+        // (the system consumes it first) — a press-type gesture recognizer
+        // is the reliable route on tvOS.
+        let pp = UITapGestureRecognizer(target: self, action: #selector(playPausePressed))
+        pp.allowedPressTypes = [NSNumber(value: UIPress.PressType.playPause.rawValue)]
+        view.addGestureRecognizer(pp)
+
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["PRIME_TEST_PAUSE"] == "1" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+                Perf.mark("TEST pause fire"); self?.playPausePressed()
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 16) { [weak self] in
+                Perf.mark("TEST resume fire"); self?.playPausePressed()
+            }
+        }
+        #endif
+    }
+
+    /// Wall-clock when the user paused; drives catch-up resume.
+    private var pausedAtWallClock: Date?
+
+    @objc private func playPausePressed() {
+        guard let player else { return }
+        if player.timeControlStatus != .paused {
+            pausedAtWallClock = Date()
+            player.pause()
+            Perf.mark("live PAUSED")
+            return
+        }
+        let gap = pausedAtWallClock.map { Date().timeIntervalSince($0) } ?? 0
+        // Short pause: resume inside AVPlayer's buffered live window.
+        // Long pause on an archived channel: reconnect via the provider's
+        // catch-up stream from the paused moment — real unlimited pause.
+        if gap > 25, currentStream.hasArchive, let pausedAt = pausedAtWallClock,
+           let url = XtreamAPI.shared.timeshiftURL(
+               streamId: currentStream.streamId,
+               start: pausedAt.addingTimeInterval(-5),
+               durationMinutes: 240) {
+            Perf.mark("live RESUME via catch-up, gap=\(Int(gap))s")
+            let item = AVPlayerItem(url: url)
+            statusObserver = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+                if item.status == .readyToPlay {
+                    Task { @MainActor in self?.player?.play() }
+                }
+            }
+            qualityMonitor.attach(to: item)
+            player.replaceCurrentItem(with: item)
+        } else {
+            Perf.mark("live RESUME in-buffer, gap=\(Int(gap))s")
+            player.play()
+        }
+        pausedAtWallClock = nil
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -85,22 +139,9 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
     /// AVPlayer buffers the HLS window, so pause/resume works for as long as
     /// the provider's live window allows.
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        for press in presses {
-            if press.type == .menu {
-                dismiss(animated: true)
-                return
-            }
-            if press.type == .playPause {
-                // Explicit toggle — passthrough proved unreliable for live
-                // items. AVPlayer buffers the HLS window, so resume picks
-                // up where you paused while the window allows.
-                if player?.timeControlStatus == .playing {
-                    player?.pause()
-                } else {
-                    player?.play()
-                }
-                return
-            }
+        for press in presses where press.type == .menu {
+            dismiss(animated: true)
+            return
         }
         super.pressesBegan(presses, with: event)
     }
