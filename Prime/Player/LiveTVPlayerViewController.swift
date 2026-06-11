@@ -251,6 +251,9 @@ final class LiveTVPlayerViewController: UIViewController {
                isSurfVisible, !stripVisible {
                 beginScrubIfNeeded()
                 pendingScrub += press.type == .rightArrow ? 10 : -10
+                if let range = player?.currentItem?.seekableTimeRanges.last?.timeRangeValue {
+                    clampScrub(to: range)
+                }
                 surfTimer?.invalidate()
                 refreshControlBar()
                 return
@@ -797,15 +800,39 @@ final class LiveTVPlayerViewController: UIViewController {
               let item = player?.currentItem,
               let range = item.seekableTimeRanges.last?.timeRangeValue,
               range.duration.seconds > 10 else { return }
-        _ = range
         beginScrubIfNeeded()
         let translation = gesture.translation(in: view).x
         gesture.setTranslation(.zero, in: view)
-        // Fixed rate: a full swipe across the remote = 90 seconds. Buffer
-        // size must never change how far a thumb-flick jumps.
-        pendingScrub += Double(translation / 1900) * 90
+        // Pixel-true: one point of swipe moves the knob one point on the
+        // track, whatever time scale the track currently represents.
+        pendingScrub += Double(translation) * scrubSecondsPerPoint()
+        clampScrub(to: range)
         surfTimer?.invalidate()
         refreshControlBar()
+    }
+
+    /// Seconds of content represented by one on-screen point of the track —
+    /// program duration when the track is the show, buffer duration when it
+    /// is the rewind window.
+    private func scrubSecondsPerPoint() -> Double {
+        if let program = currentProgram ?? EPGStore.shared.current(forStream: currentStream.streamId),
+           program.end > program.start {
+            return program.end.timeIntervalSince(program.start) / Double(trackWidth)
+        }
+        if let range = player?.currentItem?.seekableTimeRanges.last?.timeRangeValue {
+            return range.duration.seconds / Double(trackWidth)
+        }
+        return 0.1
+    }
+
+    /// The knob must stop dead at the buffer edges — no phantom offset
+    /// accumulating past where a seek can actually land.
+    private func clampScrub(to range: CMTimeRange) {
+        guard let item = player?.currentItem else { return }
+        let base = scrubBase ?? item.currentTime().seconds
+        let minOffset = range.start.seconds - base
+        let maxOffset = (range.start.seconds + range.duration.seconds - 2) - base
+        pendingScrub = max(minOffset, min(maxOffset, pendingScrub))
     }
 
     /// First scrub input pauses playback and captures the aim baseline —
