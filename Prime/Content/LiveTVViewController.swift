@@ -615,6 +615,42 @@ final class LiveTVViewController: UIViewController {
             LiveFavorites.toggle(stream)
         })
 
+        // Quality selector — only when the provider actually carries more
+        // than one feed of this channel.
+        let feeds = ChannelFeeds.variants(of: stream, in: XtreamAPI.shared.cachedCatalog())
+        if feeds.count > 1 {
+            let savedId = ChannelFeedPreference.saved(forBase: ChannelNames.base(stream.name))
+            let current = feeds.first(where: { $0.stream.streamId == savedId })?.label ?? "Auto"
+            sheet.addAction(UIAlertAction(title: "Quality — \(current)", style: .default) { [weak self] _ in
+                self?.presentFeedMenu(for: stream, feeds: feeds, savedId: savedId)
+            })
+        }
+
+        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        present(sheet, animated: true)
+    }
+
+    /// Feed picker: Auto re-enables best-available, a specific feed is
+    /// remembered for this channel and tunes immediately.
+    private func presentFeedMenu(for stream: XtreamStream, feeds: [ChannelFeed], savedId: Int?) {
+        let base = ChannelNames.base(stream.name)
+        let sheet = UIAlertController(
+            title: "\(ChannelNames.clean(stream.name)) — Quality",
+            message: "Your pick is remembered for this channel.",
+            preferredStyle: .actionSheet)
+
+        let autoMark = savedId == nil ? "✓ " : ""
+        sheet.addAction(UIAlertAction(title: "\(autoMark)Auto — best available", style: .default) { [weak self] _ in
+            ChannelFeedPreference.clear(forBase: base)
+            self?.playStream(stream)
+        })
+        for feed in feeds.prefix(6) {
+            let mark = feed.stream.streamId == savedId ? "✓ " : ""
+            sheet.addAction(UIAlertAction(title: "\(mark)\(feed.label) — \(feed.stream.name)", style: .default) { [weak self] _ in
+                ChannelFeedPreference.set(streamId: feed.stream.streamId, forBase: base)
+                self?.playStream(stream)
+            })
+        }
         sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         present(sheet, animated: true)
     }
@@ -835,6 +871,13 @@ final class LiveTVViewController: UIViewController {
     }
 
     private func playStream(_ stream: XtreamStream) {
+        // Auto-best: tune the user's saved feed for this channel, or the
+        // best-quality variant the provider carries (4K > FHD > HD > SD).
+        let resolved = ChannelFeedPreference.resolve(stream, catalog: XtreamAPI.shared.cachedCatalog())
+        if resolved.streamId != stream.streamId {
+            EPGStore.shared.register(streams: [resolved])
+            Log.info(.liveTV, "feed resolve: \(stream.streamId) -> \(resolved.streamId)")
+        }
         hero.stopPreview()
         hero.setOnscreen(false)
         RecentChannels.record(stream)
@@ -842,7 +885,7 @@ final class LiveTVViewController: UIViewController {
         // Gather all visible streams for channel surfing
         let allVisible = categorySections.flatMap { $0.streams }
         let playerVC = LiveTVPlayerViewController(
-            stream: stream, channels: allVisible,
+            stream: resolved, channels: allVisible,
             cleanName: { ChannelNames.clean($0.name) }
         )
         playerVC.onChannelChanged = { [weak self] s in

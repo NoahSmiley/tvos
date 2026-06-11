@@ -131,12 +131,38 @@ enum ChannelFeeds {
         return ("Standard feed", 3)
     }
 
+    /// Country namespaces whose feeds are interchangeable with the US
+    /// lineup on this provider. Critical: the full catalog carries foreign
+    /// editions under the same brand (NL| ESPN is Dutch ESPN, MK| HBO is
+    /// Macedonian HBO — different channels, not quality variants). The 4K|
+    /// tier is the provider's US-content UHD section.
+    private static let allowedPrefixes: Set<String> = ["US", "USA", "4K", "GO", "CITY", ""]
+
+    private static func countryPrefix(_ name: String) -> String {
+        guard let i = name.firstIndex(of: "|") else { return "" }
+        let p = name[name.startIndex..<i].trimmingCharacters(in: .whitespaces).uppercased()
+        return p.count <= 5 ? p : "??"
+    }
+
     /// All feeds of the same channel in the provider catalog, best first.
     static func variants(of stream: XtreamStream, in catalog: [XtreamStream]) -> [ChannelFeed] {
         let base = ChannelNames.base(stream.name).uppercased()
         guard !base.isEmpty else { return [] }
+        let homePrefix = countryPrefix(stream.name)
+        // "AMC PLUS" base-folds onto "AMC" but is a different channel —
+        // only offer PLUS feeds when the tuned channel itself is a PLUS.
+        let tunedIsPlus = stream.name.uppercased().range(of: #"\bPLUS\b"#, options: .regularExpression) != nil
         var feeds = catalog
             .filter { ChannelNames.base($0.name).uppercased() == base }
+            .filter {
+                let p = countryPrefix($0.name)
+                return p == homePrefix || Self.allowedPrefixes.contains(p)
+            }
+            .filter { !ChannelLineup.isExcludedName($0.name) }
+            .filter {
+                tunedIsPlus ||
+                $0.name.uppercased().range(of: #"\bPLUS\b"#, options: .regularExpression) == nil
+            }
             .map { s -> ChannelFeed in
                 let (label, rank) = qualityTag(for: s.name)
                 return ChannelFeed(stream: s, label: label, rank: rank)
@@ -145,8 +171,52 @@ enum ChannelFeeds {
             let (label, rank) = qualityTag(for: stream.name)
             feeds.append(ChannelFeed(stream: stream, label: label, rank: rank))
         }
+        var seen = Set<Int>()
+        feeds = feeds.filter { seen.insert($0.stream.streamId).inserted }
         feeds.sort { ($0.rank, $0.stream.name) < ($1.rank, $1.stream.name) }
         return feeds
+    }
+}
+
+// MARK: - Feed preference
+
+/// Per-channel feed choice, keyed by base name. Tuning resolves through
+/// here: the user's saved pick when one exists, otherwise the best-ranked
+/// feed the provider carries — so "ESPN" always opens the strongest ESPN.
+enum ChannelFeedPreference {
+
+    private static let defaultsKey = "live.feedPreference"
+
+    private static func map() -> [String: Int] {
+        (UserDefaults.standard.dictionary(forKey: defaultsKey) as? [String: Int]) ?? [:]
+    }
+
+    static func saved(forBase base: String) -> Int? {
+        map()[base.uppercased()]
+    }
+
+    static func set(streamId: Int, forBase base: String) {
+        var m = map()
+        m[base.uppercased()] = streamId
+        UserDefaults.standard.set(m, forKey: defaultsKey)
+    }
+
+    static func clear(forBase base: String) {
+        var m = map()
+        m.removeValue(forKey: base.uppercased())
+        UserDefaults.standard.set(m, forKey: defaultsKey)
+    }
+
+    /// The stream that should actually play when `stream` is tuned. Falls
+    /// back to the stream itself when the catalog isn't in memory yet.
+    static func resolve(_ stream: XtreamStream, catalog: [XtreamStream]) -> XtreamStream {
+        let feeds = ChannelFeeds.variants(of: stream, in: catalog)
+        guard let best = feeds.first else { return stream }
+        if let savedId = saved(forBase: ChannelNames.base(stream.name)),
+           let pick = feeds.first(where: { $0.stream.streamId == savedId }) {
+            return pick.stream
+        }
+        return best.stream
     }
 }
 
@@ -554,7 +624,9 @@ final class FeedsInfoViewController: UIViewController {
 
     private var feeds: [ChannelFeed] = []
     private var currentStreamId: Int
+    private var hasSavedPick = false
     var onPick: ((ChannelFeed) -> Void)?
+    var onAuto: (() -> Void)?
 
     private let stack = UIStackView()
     private let emptyLabel = UILabel()
@@ -590,9 +662,10 @@ final class FeedsInfoViewController: UIViewController {
         rebuild()
     }
 
-    func update(feeds: [ChannelFeed], currentStreamId: Int) {
+    func update(feeds: [ChannelFeed], currentStreamId: Int, hasSavedPick: Bool = false) {
         self.feeds = feeds
         self.currentStreamId = currentStreamId
+        self.hasSavedPick = hasSavedPick
         if isViewLoaded { rebuild() }
     }
 
@@ -602,9 +675,47 @@ final class FeedsInfoViewController: UIViewController {
             stack.addArrangedSubview(emptyLabel)
             return
         }
+        if feeds.count > 1 {
+            stack.addArrangedSubview(makeAutoButton())
+        }
         for feed in feeds.prefix(6) {
             stack.addArrangedSubview(makeButton(feed))
         }
+    }
+
+    /// "Auto" clears the remembered pick — tuning goes back to always
+    /// choosing the best-ranked feed.
+    private func makeAutoButton() -> UIButton {
+        var config = UIButton.Configuration.plain()
+        let text = NSMutableAttributedString(string: "Auto", attributes: [
+            .font: AppTheme.font(24, weight: .semibold),
+            .foregroundColor: UIColor.white
+        ])
+        text.append(NSAttributedString(string: "   Always tune the best feed available", attributes: [
+            .font: AppTheme.font(19),
+            .foregroundColor: UIColor(white: 0.5, alpha: 1)
+        ]))
+        if !hasSavedPick {
+            text.append(NSAttributedString(string: "   ✓ ON", attributes: [
+                .font: AppTheme.font(15, weight: .bold),
+                .foregroundColor: UIColor(red: 0.22, green: 0.82, blue: 0.46, alpha: 1),
+                .kern: 1.2
+            ]))
+        }
+        config.attributedTitle = AttributedString(text)
+        config.background.backgroundColor = UIColor(white: 0.09, alpha: 1)
+        config.background.cornerRadius = 12
+        config.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 22, bottom: 14, trailing: 22)
+
+        let button = UIButton(configuration: config)
+        button.configurationUpdateHandler = { btn in
+            guard var c = btn.configuration else { return }
+            c.background.backgroundColor = btn.isFocused ? UIColor(white: 0.2, alpha: 1)
+                                                         : UIColor(white: 0.09, alpha: 1)
+            btn.configuration = c
+        }
+        button.addAction(UIAction { [weak self] _ in self?.onAuto?() }, for: .primaryActionTriggered)
+        return button
     }
 
     private func makeButton(_ feed: ChannelFeed) -> UIButton {

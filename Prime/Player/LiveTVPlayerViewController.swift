@@ -43,7 +43,12 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
         self.currentStream = stream
         self.channels = channels
         self.cleanName = cleanName
-        self.currentChannelIndex = channels.firstIndex(where: { $0.streamId == stream.streamId }) ?? 0
+        // The played stream may be a quality variant that isn't in the
+        // lineup list — fall back to matching by base name so the surf strip
+        // still highlights the right channel.
+        self.currentChannelIndex = channels.firstIndex(where: { $0.streamId == stream.streamId })
+            ?? channels.firstIndex(where: { ChannelNames.base($0.name) == ChannelNames.base(stream.name) })
+            ?? 0
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .fullScreen
     }
@@ -90,6 +95,9 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
 
     private func loadStream(_ stream: XtreamStream) {
         currentStream = stream
+        // Variants aren't registered by the page; register here so the
+        // guide store can answer now-playing via the shared channel id.
+        EPGStore.shared.register(streams: [stream])
         player?.pause()
         statusObserver?.invalidate()
 
@@ -168,8 +176,23 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
         let feeds = FeedsInfoViewController(currentStreamId: currentStream.streamId)
         feeds.onPick = { [weak self] feed in
             // Same channel, different provider feed — retune without touching
-            // surf position or recents; the monitor re-verifies the new feed.
-            self?.loadStream(feed.stream)
+            // surf position or recents; the monitor re-verifies the new feed,
+            // and the pick is remembered for future tunes of this channel.
+            guard let self else { return }
+            ChannelFeedPreference.set(streamId: feed.stream.streamId,
+                                      forBase: ChannelNames.base(self.currentStream.name))
+            self.loadStream(feed.stream)
+        }
+        feeds.onAuto = { [weak self] in
+            guard let self else { return }
+            ChannelFeedPreference.clear(forBase: ChannelNames.base(self.currentStream.name))
+            let best = ChannelFeedPreference.resolve(self.currentStream,
+                                                     catalog: XtreamAPI.shared.cachedCatalog())
+            if best.streamId != self.currentStream.streamId {
+                self.loadStream(best)
+            } else {
+                self.refreshFeedsPanel()
+            }
         }
         qualityPanel = quality
         feedsPanel = feeds
@@ -227,19 +250,20 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
     /// Quality variants of the current channel from the provider catalog —
     /// served from the in-memory snapshot when present, fetched once if not.
     private func refreshFeedsPanel() {
+        let hasPick = ChannelFeedPreference.saved(forBase: ChannelNames.base(currentStream.name)) != nil
         let catalog = XtreamAPI.shared.cachedCatalog()
         if !catalog.isEmpty {
             feedsPanel?.update(feeds: ChannelFeeds.variants(of: currentStream, in: catalog),
-                               currentStreamId: currentStream.streamId)
+                               currentStreamId: currentStream.streamId, hasSavedPick: hasPick)
             return
         }
-        feedsPanel?.update(feeds: [], currentStreamId: currentStream.streamId)
+        feedsPanel?.update(feeds: [], currentStreamId: currentStream.streamId, hasSavedPick: hasPick)
         let stream = currentStream
         Task { [weak self] in
             guard let all = try? await XtreamAPI.shared.getLiveStreams(),
                   let self, self.currentStream.streamId == stream.streamId else { return }
             self.feedsPanel?.update(feeds: ChannelFeeds.variants(of: stream, in: all),
-                                    currentStreamId: stream.streamId)
+                                    currentStreamId: stream.streamId, hasSavedPick: hasPick)
         }
     }
 
@@ -324,7 +348,9 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
         guard index >= 0, index < channels.count, index != currentChannelIndex else { return }
         lastChannelIndex = currentChannelIndex
         currentChannelIndex = index
-        let stream = channels[index]
+        // Surf zaps resolve to the best feed too — same rule as page tunes.
+        let stream = ChannelFeedPreference.resolve(channels[index],
+                                                   catalog: XtreamAPI.shared.cachedCatalog())
         loadStream(stream)
         buildSurfStrip()
         onChannelChanged?(stream)

@@ -443,6 +443,15 @@ enum ChannelLineup {
         for bad in excluded where base.contains(bad) { return false }
         return exact.contains(base)
     }
+
+    /// Exclusion-only test for feed variants: a channel's 4K/FHD siblings
+    /// aren't in the exact whitelist (only one name per channel is), but a
+    /// variant must never resurrect an excluded market either.
+    static func isExcludedName(_ providerName: String) -> Bool {
+        let base = ChannelNames.base(providerName).uppercased()
+        for bad in excluded where base.contains(bad) { return true }
+        return false
+    }
 }
 
 // MARK: - Channel Names
