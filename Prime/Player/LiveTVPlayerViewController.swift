@@ -1357,7 +1357,9 @@ final class LiveTVPlayerViewController: UIViewController {
         let behindLive = isLive ? max(0, stableBehindLive(item: item) - pendingScrub) : max(0, liveEdge - current)
 
         progressTrack.isHidden = false
-        knob.isHidden = false
+        // YouTube TV grammar: no persistent dot — the fill edge IS the
+        // position. The knob materializes only while aiming a scrub.
+        knob.isHidden = !(scrubBase != nil || abs(pendingScrub) > 1)
 
         let timeFmt = XtreamAPI.epgDisplayFormatter
         if !isLive {
@@ -1400,7 +1402,7 @@ final class LiveTVPlayerViewController: UIViewController {
             let knobFrac = max(0, min(1, watching.timeIntervalSince(program.start) / duration))
             progressWidth?.constant = trackWidth * knobFrac
             liveFillWidth?.constant = max(0, trackWidth * (liveFrac - knobFrac))
-            liveTick.isHidden = false
+            liveTick.isHidden = true
             liveWord.isHidden = false
             liveTickX?.constant = trackWidth * liveFrac
             startTimeLabel.text = nil
@@ -1416,7 +1418,7 @@ final class LiveTVPlayerViewController: UIViewController {
             let fraction = max(0, min(1, 1 - behindLive / window))
             progressWidth?.constant = trackWidth * fraction
             liveFillWidth?.constant = max(0, trackWidth * (1 - fraction))
-            liveTick.isHidden = behindLive < 4
+            liveTick.isHidden = true
             liveWord.isHidden = false
             liveTickX?.constant = trackWidth
             startTimeLabel.text = nil
