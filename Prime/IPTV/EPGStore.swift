@@ -63,16 +63,24 @@ final class EPGStore {
             kickBackgroundRefresh()
             return true
         }
-        // Nothing at all: the caller genuinely has to wait.
-        return await sharedRefresh()
+        // Nothing at all: report it IMMEDIATELY so the caller starts the
+        // per-channel fallback now — the xmltv download (88MB, retrying,
+        // possibly 403-storming) continues in the background and announces
+        // itself via .epgRefreshed when it lands. Waiting it out used to
+        // hold the whole page hostage for 40s.
+        kickBackgroundRefresh(immediately: true)
+        return false
     }
 
-    private func kickBackgroundRefresh() {
+    private func kickBackgroundRefresh(immediately: Bool = false) {
         lock.lock()
         let alreadyRunning = inflight != nil
         lock.unlock()
         guard !alreadyRunning else { return }
         Task { [weak self] in
+            // The xmltv dump is ~88MB — let first paint and the first
+            // preview connect own the pipe before it starts.
+            if !immediately { try? await Task.sleep(nanoseconds: 15_000_000_000) }
             guard let self else { return }
             if await self.sharedRefresh() {
                 await MainActor.run {
@@ -200,10 +208,10 @@ final class EPGStore {
         // surrendering to the per-channel fallback.
         var request = URLRequest(url: url)
         request.setValue("okhttp/4.9.3", forHTTPHeaderField: "User-Agent")
-        request.timeoutInterval = 120
+        request.timeoutInterval = 45
 
         var fileURL: URL?
-        for (attempt, delay) in [(1, 0.0), (2, 8.0), (3, 30.0)] {
+        for (attempt, delay) in [(1, 0.0), (2, 12.0)] {
             if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
             do {
                 let (tempURL, response) = try await URLSession.shared.download(for: request)

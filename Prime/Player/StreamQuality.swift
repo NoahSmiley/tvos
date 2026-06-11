@@ -273,9 +273,33 @@ enum ChannelFeeds {
         return p.count <= 5 ? p : "??"
     }
 
+    /// Grouping key for a stream: affiliates resolve to their NETWORK so
+    /// that being tuned to "ABC WCVB BOSTON" still groups with "ABC" and
+    /// every other affiliate — otherwise the Feeds list collapses to one
+    /// entry the moment you switch onto an affiliate.
+    static func groupKey(for name: String) -> String {
+        let base = ChannelNames.base(name).uppercased()
+        if let net = networkBase(base) { return net }
+        return base
+    }
+
+    private static func networkBase(_ base: String) -> String? {
+        for net in broadcastNetworks {
+            let n = net == "THE CW" ? "CW" : net
+            if base == n { return n }
+            guard base.hasPrefix(n + " ") || base.hasPrefix(n + "-") else { continue }
+            let rest = String(base.dropFirst(n.count + 1)).trimmingCharacters(in: .whitespaces)
+            if rest.range(of: #"^[WK][A-Z]{2,4}\b"#, options: .regularExpression) != nil
+               || rest.range(of: #"^\d{1,2} .*\([WK][A-Z]{2,4}\)"#, options: .regularExpression) != nil {
+                return n
+            }
+        }
+        return nil
+    }
+
     /// All feeds of the same channel in the provider catalog, best first.
     static func variants(of stream: XtreamStream, in catalog: [XtreamStream]) -> [ChannelFeed] {
-        let base = ChannelNames.base(stream.name).uppercased()
+        let base = groupKey(for: stream.name)
         guard !base.isEmpty else { return [] }
         let homePrefix = countryPrefix(stream.name)
         // "AMC PLUS" base-folds onto "AMC" but is a different channel —
@@ -383,18 +407,18 @@ enum ChannelFeedPreference {
     }
 
     static func saved(forBase base: String) -> Int? {
-        map()[base.uppercased()]
+        map()[ChannelFeeds.groupKey(for: base)]
     }
 
     static func set(streamId: Int, forBase base: String) {
         var m = map()
-        m[base.uppercased()] = streamId
+        m[ChannelFeeds.groupKey(for: base)] = streamId
         UserDefaults.standard.set(m, forKey: defaultsKey)
     }
 
     static func clear(forBase base: String) {
         var m = map()
-        m.removeValue(forKey: base.uppercased())
+        m.removeValue(forKey: ChannelFeeds.groupKey(for: base))
         UserDefaults.standard.set(m, forKey: defaultsKey)
     }
 
@@ -403,7 +427,7 @@ enum ChannelFeedPreference {
     static func resolve(_ stream: XtreamStream, catalog: [XtreamStream]) -> XtreamStream {
         let feeds = ChannelFeeds.variants(of: stream, in: catalog)
         guard let best = feeds.first else { return stream }
-        if let savedId = saved(forBase: ChannelNames.base(stream.name)),
+        if let savedId = saved(forBase: stream.name),
            let pick = feeds.first(where: { $0.stream.streamId == savedId }) {
             return pick.stream
         }

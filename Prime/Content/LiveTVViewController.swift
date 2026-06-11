@@ -124,6 +124,7 @@ final class LiveTVViewController: UIViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        hero.setOnscreen(true)
         updateHeroVisibility()
     }
 
@@ -332,8 +333,14 @@ final class LiveTVViewController: UIViewController {
     /// Renders last session's channel shelves instantly. Returns true when
     /// the page is already on screen from cache.
     private func hydrateFromCatalogCache() -> Bool {
-        guard let url = Self.catalogCacheURL,
-              let data = try? Data(contentsOf: url),
+        // File first; UserDefaults mirror second (tvOS purges Application
+        // Support and reinstalls reset it — the mirror survives both).
+        var payload = Self.catalogCacheURL.flatMap { try? Data(contentsOf: $0) }
+        if payload == nil {
+            payload = UserDefaults.standard.data(forKey: "livetv.catalogMirror")
+            if payload != nil { Perf.mark("catalog from defaults mirror") }
+        }
+        guard let data = payload,
               let cache = try? JSONDecoder().decode(CatalogCache.self, from: data),
               Date().timeIntervalSince(cache.savedAt) < 7 * 24 * 3600,
               !cache.sections.isEmpty else { return false }
@@ -343,6 +350,7 @@ final class LiveTVViewController: UIViewController {
             for s in section.streams { allStreamsCache[s.streamId] = s }
         }
         renderedFromCache = true
+        Perf.mark("hydrated from disk cache")
 
         Task { [weak self] in
             guard let self else { return }
@@ -362,16 +370,24 @@ final class LiveTVViewController: UIViewController {
             savedAt: Date())
         if let data = try? JSONEncoder().encode(cache) {
             try? data.write(to: url, options: .atomic)
+            // Mirror to UserDefaults: tvOS purges Application Support at
+            // will (and on reinstall), and this snapshot is only ~50KB —
+            // the difference between instant and 6s first paint.
+            if data.count < 400_000 {
+                UserDefaults.standard.set(data, forKey: "livetv.catalogMirror")
+            }
         }
     }
 
     private func loadAllData() {
         Task {
             do {
+                Perf.mark("loadAllData begin")
                 // Server timezone (for catch-up start times) + account limits.
                 async let _ = XtreamAPI.shared.fetchAccountInfo()
                 // Step 1: Load categories (fast)
                 let allCats = try await XtreamAPI.shared.getCategories()
+                Perf.mark("categories loaded (\(allCats.count))")
 
                 // Step 2: Map categories to our sections
                 var sectionCatIds: [(name: String, catIds: [String])] = []
@@ -429,6 +445,7 @@ final class LiveTVViewController: UIViewController {
                     }
                 }
                 categorySections = freshSections
+                Perf.mark("sections loaded (\(freshSections.count))")
 
                 // Live events load AFTER the page renders — ~25 category
                 // fetches were blocking first paint for up to 20s, and the
@@ -599,6 +616,7 @@ final class LiveTVViewController: UIViewController {
             sectionRows.append(row)
         }
         applySearchFilter()
+        Perf.mark("buildRows done (\(categorySections.count) sections)")
 
         // Seed the billboard before any card takes focus: last watched, or
         // the first channel on the page.
@@ -667,7 +685,7 @@ final class LiveTVViewController: UIViewController {
         // than one feed of this channel.
         let feeds = ChannelFeeds.variants(of: stream, in: XtreamAPI.shared.cachedCatalog())
         if feeds.count > 1 {
-            let savedId = ChannelFeedPreference.saved(forBase: ChannelNames.base(stream.name))
+            let savedId = ChannelFeedPreference.saved(forBase: stream.name)
             let current = feeds.first(where: { $0.stream.streamId == savedId })
                 .map { $0.isVerified ? "\($0.displayLabel) ✓" : $0.displayLabel }
                 ?? feeds.first.map { $0.isVerified ? "Auto · \($0.displayLabel) ✓" : "Auto" }
@@ -684,7 +702,7 @@ final class LiveTVViewController: UIViewController {
     /// Feed picker: Auto re-enables best-available, a specific feed is
     /// remembered for this channel and tunes immediately.
     private func presentFeedMenu(for stream: XtreamStream, feeds: [ChannelFeed], savedId: Int?) {
-        let base = ChannelNames.base(stream.name)
+        let base = stream.name
         let sheet = UIAlertController(
             title: "\(ChannelNames.clean(stream.name)) — Quality",
             message: "Your pick is remembered for this channel.",
@@ -786,6 +804,7 @@ final class LiveTVViewController: UIViewController {
 
         epgLoadTask = Task { [weak self] in
             let ok = await EPGStore.shared.ensureFresh()
+            Perf.mark("epg ensureFresh -> \(ok)")
             guard let self, !Task.isCancelled else { return }
 
             if ok {
@@ -808,6 +827,11 @@ final class LiveTVViewController: UIViewController {
             }
             let coverage = seen.isEmpty ? 1 : Double(seen.count - missing.count) / Double(seen.count)
             if !ok || coverage < 0.5 {
+                // Brief stagger so the first preview connect goes out
+                // first; program data IS the page's perceived "loaded".
+                if ok { try? await Task.sleep(nanoseconds: 1_500_000_000) }
+                guard !Task.isCancelled else { return }
+                Perf.mark("fallback sweep begin (coverage \(Int(coverage * 100))%)")
                 if !ok { Log.error(.liveTV, "xmltv unavailable — falling back to per-channel EPG") }
                 else { Log.info(.liveTV, "EPG coverage \(Int(coverage * 100))% — sweeping per-channel fallback") }
                 await XtreamAPI.shared.fetchCurrentPrograms(streamIds: missing.isEmpty ? Array(seen) : missing) { [weak self] delta in

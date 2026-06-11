@@ -214,3 +214,16 @@ enum NavSoundPlayer {
         }
     }
 }
+
+
+/// Launch-phase timing marks. Printed to stdout so `devicectl ... --console`
+/// can capture them from a Release build on the physical box.
+enum Perf {
+    static let t0 = Date()
+    static func mark(_ label: String) {
+        let line = String(format: "[perf +%6.2fs] %@", Date().timeIntervalSince(t0), label)
+        print(line)
+        fflush(stdout)
+        Log.info(.liveTV, "\(line)")
+    }
+}

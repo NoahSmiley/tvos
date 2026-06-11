@@ -81,18 +81,13 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
 
     /// Consume the Menu press so it dismisses the player instead of bubbling
     /// up to RootViewController and changing tabs underneath us. Play/Pause
-    /// toggles back to the previous channel — live IPTV has no pause buffer,
-    /// so the button earns its keep as last-channel recall.
+    /// passes through to AVPlayerViewController so live TV pauses natively —
+    /// AVPlayer buffers the HLS window, so pause/resume works for as long as
+    /// the provider's live window allows.
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        for press in presses {
-            if press.type == .menu {
-                dismiss(animated: true)
-                return
-            }
-            if press.type == .playPause, let last = lastChannelIndex {
-                switchToChannel(at: last)
-                return
-            }
+        for press in presses where press.type == .menu {
+            dismiss(animated: true)
+            return
         }
         super.pressesBegan(presses, with: event)
     }
@@ -186,13 +181,13 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
             // and the pick is remembered for future tunes of this channel.
             guard let self else { return }
             ChannelFeedPreference.set(streamId: feed.stream.streamId,
-                                      forBase: ChannelNames.base(self.currentStream.name))
+                                      forBase: self.currentStream.name)
             self.wasAutoPicked = false
             self.loadStream(feed.stream)
         }
         feeds.onAuto = { [weak self] in
             guard let self else { return }
-            ChannelFeedPreference.clear(forBase: ChannelNames.base(self.currentStream.name))
+            ChannelFeedPreference.clear(forBase: self.currentStream.name)
             self.wasAutoPicked = true
             self.autoAdvancesLeft = 2
             let best = ChannelFeedPreference.resolve(self.currentStream,
@@ -281,7 +276,7 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
     /// Quality variants of the current channel from the provider catalog —
     /// served from the in-memory snapshot when present, fetched once if not.
     private func refreshFeedsPanel() {
-        let hasPick = ChannelFeedPreference.saved(forBase: ChannelNames.base(currentStream.name)) != nil
+        let hasPick = ChannelFeedPreference.saved(forBase: currentStream.name) != nil
         let catalog = XtreamAPI.shared.cachedCatalog()
         if !catalog.isEmpty {
             feedsPanel?.update(feeds: ChannelFeeds.variants(of: currentStream, in: catalog),

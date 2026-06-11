@@ -74,6 +74,8 @@ final class LiveTVHeroView: UIView {
     /// NOT kill this — it keeps playing until a NEW channel's stream is
     /// actually ready, then swaps seamlessly.
     private var previewingStreamId = -1
+    private var watchdogTask: Task<Void, Never>?
+    private var watchdogRetriedStreamId = -1
     /// Browsing verifies for free: the billboard preview is a real decode
     /// of the channel's stream, so its measurements go into the same
     /// ledger tunes use.
@@ -89,7 +91,10 @@ final class LiveTVHeroView: UIView {
     private var captureTask: Task<Void, Never>?
     /// False while the billboard is scrolled out of view — no preview (and
     /// no held provider connection) for a billboard nobody can see.
-    private var isOnscreen = true
+    /// Starts false: the kept-alive page exists from boot, but the preview
+    /// must not seize the provider's single connection until the tab is
+    /// actually in front (viewDidAppear flips it).
+    private var isOnscreen = false
 
     init() {
         super.init(frame: .zero)
@@ -444,6 +449,25 @@ final class LiveTVHeroView: UIView {
         p.automaticallyWaitsToMinimizeStalling = false
         pendingPlayer = p
 
+        Perf.mark("preview connect stream=\(streamId)")
+        // Watchdog: this provider black-holes a connect when its single
+        // connection slot is still held (e.g. right after an app relaunch
+        // killed the old socket). A hung AVPlayer never recovers — tear it
+        // down and connect fresh once; the second attempt usually lands.
+        watchdogTask?.cancel()
+        watchdogTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 10_000_000_000)
+            guard let self, !Task.isCancelled,
+                  self.pendingPlayer != nil, self.currentStreamId == streamId else { return }
+            Perf.mark("preview WATCHDOG stream=\(streamId) retry=\(self.watchdogRetriedStreamId != streamId)")
+            self.pendingObserver?.invalidate()
+            self.pendingObserver = nil
+            self.pendingPlayer?.pause()
+            self.pendingPlayer = nil
+            guard self.watchdogRetriedStreamId != streamId else { return }
+            self.watchdogRetriedStreamId = streamId
+            self.startPreview(streamId: streamId)
+        }
         pendingObserver = item.observe(\.status, options: [.new]) { [weak self] observed, _ in
             let status = observed.status
             let errorText = observed.error?.localizedDescription
@@ -467,6 +491,8 @@ final class LiveTVHeroView: UIView {
                     self.videoOutput = output
                     self.pendingPlayer = nil
                     self.previewingStreamId = streamId
+                    self.watchdogTask?.cancel()
+                    Perf.mark("preview READY stream=\(streamId)")
                     p.play()
                     if self.previewView.alpha < 1 {
                         UIView.animate(withDuration: 0.7, delay: 0, options: [.allowUserInteraction]) {
@@ -479,6 +505,7 @@ final class LiveTVHeroView: UIView {
                     }
                     self.previewMonitor.attach(to: observed)
                 case .failed:
+                    Perf.mark("preview FAILED stream=\(streamId): \(errorText ?? "?")")
                     Log.error(.liveTV, "Preview failed stream=\(streamId): \(errorText ?? "unknown")")
                     self.pendingPlayer = nil
                     self.pendingObserver?.invalidate()
