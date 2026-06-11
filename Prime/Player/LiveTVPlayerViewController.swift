@@ -183,6 +183,7 @@ final class LiveTVPlayerViewController: UIViewController {
                durationMinutes: 240) {
             Perf.mark("live RESUME via catch-up, gap=\(Int(gap))s")
             showPill("  RESUMING WHERE YOU PAUSED  ")
+            timeshiftAnchor = pausedAt.addingTimeInterval(-5)
             let item = AVPlayerItem(url: url)
             statusObserver = item.observe(\.status, options: [.new]) { [weak self] item, _ in
                 if item.status == .readyToPlay {
@@ -291,7 +292,7 @@ final class LiveTVPlayerViewController: UIViewController {
             }
             if press.type == .leftArrow || press.type == .rightArrow,
                isSurfVisible, !stripVisible {
-                beginArrowScan(direction: press.type == .rightArrow ? 1 : -1)
+                arrowPressed(direction: press.type == .rightArrow ? 1 : -1)
                 return
             }
         }
@@ -488,6 +489,7 @@ final class LiveTVPlayerViewController: UIViewController {
         // Update channel info on overlay
         pendingScrub = 0
         scrubBase = nil
+        timeshiftAnchor = nil
         currentProgram = nil
         channelInfoLabel.text = cleanName(stream)
         nowPlayingInfoLabel.text = "Loading..."
@@ -1013,8 +1015,9 @@ final class LiveTVPlayerViewController: UIViewController {
         gesture.setTranslation(.zero, in: view)
         // Pixel-true: one point of swipe moves the knob one point on the
         // track, whatever time scale the track currently represents.
+        _ = range
         pendingScrub += Double(translation) * scrubSecondsPerPoint()
-        clampScrub(to: range)
+        clampScrubToBounds()
         surfTimer?.invalidate()
         refreshControlBar()
     }
@@ -1042,54 +1045,121 @@ final class LiveTVPlayerViewController: UIViewController {
         return 0.1
     }
 
-    /// The knob must stop dead at the buffer edges — no phantom offset
-    /// accumulating past where a seek can actually land.
-    private func clampScrub(to range: CMTimeRange) {
-        guard let item = player?.currentItem else { return }
+    /// When this player is on a catch-up (timeshift) stream, the wall-clock
+    /// moment its position 0 corresponds to — lets the program bar keep
+    /// telling the truth across live and catch-up playback.
+    private var timeshiftAnchor: Date?
+
+    /// Scrub bounds. Live with guide data on an archive channel: the WHOLE
+    /// program back to its start (commits beyond the buffer reconnect via
+    /// catch-up). Otherwise: the seekable buffer.
+    private func clampScrubToBounds() {
+        guard let item = player?.currentItem,
+              let range = item.seekableTimeRanges.last?.timeRangeValue else { return }
         let base = scrubBase ?? item.currentTime().seconds
-        let minOffset = range.start.seconds - base
-        let maxOffset = (range.start.seconds + range.duration.seconds - 2) - base
+        var minOffset = range.start.seconds - base
+        var maxOffset = (range.start.seconds + range.duration.seconds - 2) - base
+        if isLive {
+            let now = Date()
+            let watching = watchingWallClock(item: item, range: range)
+            if let program = currentProgram ?? EPGStore.shared.current(forStream: currentStream.streamId),
+               currentStream.hasArchive {
+                minOffset = program.start.timeIntervalSince(watching)
+            }
+            // Never scrub into the future.
+            maxOffset = min(maxOffset, now.timeIntervalSince(watching) - 2)
+        }
         pendingScrub = max(minOffset, min(maxOffset, pendingScrub))
     }
 
-    // MARK: - Arrow scanning (system-player feel)
+    /// Wall-clock time of the frame currently playing (or aimed at).
+    private func watchingWallClock(item: AVPlayerItem, range: CMTimeRange) -> Date {
+        let position = scrubBase ?? item.currentTime().seconds
+        if let anchor = timeshiftAnchor {
+            return anchor.addingTimeInterval(position)
+        }
+        let liveEdge = range.start.seconds + range.duration.seconds
+        return Date().addingTimeInterval(-(liveEdge - position))
+    }
 
-    /// Hold = continuous accelerating glide; tap = one small animated nudge.
+    private func clampScrub(to range: CMTimeRange) {
+        clampScrubToBounds()
+    }
+
+    // MARK: - Arrow input (system-player feel)
+
+    /// Tap = skip, with escalation on rapid presses (10s, 30s, 1m, 5m, 10m —
+    /// hammering left across LOTR actually gets somewhere). Hold past 0.35s
+    /// = continuous accelerating glide.
     private var scanTimer: Timer?
+    private var holdTimer: Timer?
     private var scanDirection: Double = 0
     private var scanSpeed: Double = 0
+    private var glideActive = false
+    private var lastTapAt = Date.distantPast
+    private var lastTapDirection: Double = 0
+    private var tapStepIndex = 0
+    private static let tapSteps: [Double] = [10, 30, 60, 300, 600]
 
-    private func beginArrowScan(direction: Double) {
+    private func arrowPressed(direction: Double) {
         beginScrubIfNeeded()
         surfTimer?.invalidate()
         scanDirection = direction
-        scanSpeed = 8           // seconds of content per second of holding, at start
+        glideActive = false
+        holdTimer?.invalidate()
+        holdTimer = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: false) { [weak self] _ in
+            self?.beginGlide()
+        }
+    }
+
+    private func beginGlide() {
+        glideActive = true
+        scanSpeed = 20
         scanTimer?.invalidate()
         scanTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
             guard let self else { return }
             self.pendingScrub += self.scanDirection * self.scanSpeed / 30.0
-            self.scanSpeed = min(120, self.scanSpeed * 1.045)   // glide up to 120x
-            if let range = self.player?.currentItem?.seekableTimeRanges.last?.timeRangeValue {
-                self.clampScrub(to: range)
-            }
+            self.scanSpeed = min(240, self.scanSpeed * 1.06)
+            self.clampScrubToBounds()
             self.refreshControlBar()
         }
     }
 
-    private func endArrowScan() {
-        scanTimer?.invalidate()
-        scanTimer = nil
+    private func arrowReleased() {
+        holdTimer?.invalidate()
+        holdTimer = nil
+        if glideActive {
+            glideActive = false
+            scanTimer?.invalidate()
+            scanTimer = nil
+            return
+        }
+        // Tap: escalate while presses keep coming in the same direction.
+        let now = Date()
+        if now.timeIntervalSince(lastTapAt) < 1.2, lastTapDirection == scanDirection {
+            tapStepIndex = min(tapStepIndex + 1, Self.tapSteps.count - 1)
+        } else {
+            tapStepIndex = 0
+        }
+        lastTapAt = now
+        lastTapDirection = scanDirection
+        pendingScrub += scanDirection * Self.tapSteps[tapStepIndex]
+        clampScrubToBounds()
+        refreshControlBar()
     }
 
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        if presses.contains(where: { $0.type == .leftArrow || $0.type == .rightArrow }) {
-            endArrowScan()
+        if presses.contains(where: { $0.type == .leftArrow || $0.type == .rightArrow }),
+           isSurfVisible, !stripVisible {
+            arrowReleased()
         }
         super.pressesEnded(presses, with: event)
     }
 
     override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        endArrowScan()
+        holdTimer?.invalidate()
+        scanTimer?.invalidate()
+        glideActive = false
         super.pressesCancelled(presses, with: event)
     }
 
@@ -1152,10 +1222,12 @@ final class LiveTVPlayerViewController: UIViewController {
         clockLabel.text = f.string(from: Date())
 
         let paused = player?.timeControlStatus == .paused
-        if paused, let since = pausedAtWallClock.map({ Int(Date().timeIntervalSince($0)) }), since >= 1 {
+        if isLive, paused, let since = pausedAtWallClock.map({ Int(Date().timeIntervalSince($0)) }), since >= 1 {
             stateBadge.text = String(format: "  PAUSED · %d:%02d BEHIND  ", since / 60, since % 60)
+        } else if paused {
+            stateBadge.text = "  PAUSED  "
         } else {
-            stateBadge.text = paused ? "  PAUSED  " : "  LIVE  "
+            stateBadge.text = "  LIVE  "
         }
         stateBadge.backgroundColor = paused ? UIColor(white: 0.25, alpha: 1) : AppTheme.liveRed
 
@@ -1174,8 +1246,13 @@ final class LiveTVPlayerViewController: UIViewController {
         let liveEdge = bufferStart + range.duration.seconds
         // Frozen baseline while aiming; live position otherwise.
         let rawCurrent = (scrubBase ?? item.currentTime().seconds) + pendingScrub
-        let current = max(bufferStart, min(liveEdge, rawCurrent))
-        let behindLive = max(0, liveEdge - current)
+        let current = timeshiftAnchor == nil ? max(bufferStart, min(liveEdge, rawCurrent)) : rawCurrent
+        let behindLive: Double
+        if let anchor = timeshiftAnchor {
+            behindLive = max(0, Date().timeIntervalSince(anchor.addingTimeInterval(current)))
+        } else {
+            behindLive = max(0, liveEdge - current)
+        }
 
         progressTrack.isHidden = false
         knob.isHidden = false
@@ -1247,7 +1324,9 @@ final class LiveTVPlayerViewController: UIViewController {
         }
     }
 
-    /// Commit a pending scrub: seek within the live window and play.
+    /// Commit a pending scrub. VOD and in-buffer live: a plain seek. Live
+    /// beyond the buffer on an archive channel: reconnect via catch-up at
+    /// the target wall-clock. Back near now: rejoin the live stream.
     private func commitScrub() {
         guard let item = player?.currentItem,
               let range = item.seekableTimeRanges.last?.timeRangeValue else {
@@ -1258,14 +1337,73 @@ final class LiveTVPlayerViewController: UIViewController {
         let start = range.start.seconds
         let end = start + range.duration.seconds
         let base = scrubBase ?? item.currentTime().seconds
-        let target = max(start, min(end - 2, base + pendingScrub))
+        let offset = pendingScrub
         pendingScrub = 0
         scrubBase = nil
+        pausedAtWallClock = nil
+
+        if isLive {
+            let targetWall = watchingWallClockForCommit(base: base, range: range, offset: offset)
+            let now = Date()
+            // Rejoining the live edge: drop any catch-up stream.
+            if targetWall > now.addingTimeInterval(-12), timeshiftAnchor != nil {
+                timeshiftAnchor = nil
+                loadStream(currentStream)
+                scheduleSurfHide()
+                return
+            }
+            let bufferStartWall = now.addingTimeInterval(-(end - start)) // approx: buffer trails now
+            if timeshiftAnchor == nil, targetWall < bufferStartWall.addingTimeInterval(8),
+               currentStream.hasArchive {
+                // Beyond the buffer: catch-up from the target moment.
+                startCatchUp(at: targetWall)
+                return
+            }
+            if timeshiftAnchor != nil {
+                // Within (or re-anchoring) catch-up: cheapest correct move is
+                // a fresh catch-up stream at the new moment.
+                startCatchUp(at: targetWall)
+                return
+            }
+        }
+
+        let target = max(start, min(end - 2, base + offset))
         player?.seek(to: CMTime(seconds: target, preferredTimescale: 600),
                      toleranceBefore: .zero,
                      toleranceAfter: CMTime(seconds: 1, preferredTimescale: 600))
         player?.play()
-        pausedAtWallClock = nil
+        refreshControlBar()
+        scheduleSurfHide()
+    }
+
+    private func watchingWallClockForCommit(base: Double, range: CMTimeRange, offset: Double) -> Date {
+        if let anchor = timeshiftAnchor {
+            return anchor.addingTimeInterval(base + offset)
+        }
+        let liveEdge = range.start.seconds + range.duration.seconds
+        return Date().addingTimeInterval(-(liveEdge - (base + offset)))
+    }
+
+    /// Tear into the provider's catch-up stream at a wall-clock moment.
+    private func startCatchUp(at targetWall: Date) {
+        let minutes = max(30, Int(Date().timeIntervalSince(targetWall) / 60) + 240)
+        guard let url = XtreamAPI.shared.timeshiftURL(streamId: currentStream.streamId,
+                                                      start: targetWall,
+                                                      durationMinutes: minutes) else { return }
+        Perf.mark("catch-up commit at \(targetWall)")
+        timeshiftAnchor = targetWall
+        let item = AVPlayerItem(url: url)
+        statusObserver = item.observe(\.status, options: [.new]) { [weak self] observed, _ in
+            let status = observed.status
+            Task { @MainActor in
+                if status == .readyToPlay { self?.player?.play() }
+                if status != .unknown { self?.spinner.stopAnimating() }
+            }
+        }
+        qualityMonitor.attach(to: item)
+        player?.replaceCurrentItem(with: item)
+        spinner.startAnimating()
+        showPill("  PLAYING FROM \(XtreamAPI.epgDisplayFormatter.string(from: targetWall))  ")
         refreshControlBar()
         scheduleSurfHide()
     }
