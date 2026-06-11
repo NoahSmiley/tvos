@@ -15,7 +15,9 @@ final class DetailViewController: UIViewController {
     private let logoImageView = UIImageView()
     private let titleLabel = UILabel()
     private let playButton = FocusableButton()
+    private let restartButton = FocusableButton()
     private let listButton = FocusableButton()
+    private let moreButton = FocusableButton()
 
     private var seasons: [JellyfinItem] = []
     private var selectedSeasonId: String?
@@ -159,16 +161,19 @@ final class DetailViewController: UIViewController {
 
     private func updatePlayButtonTitle() {
         let title: String
+        var hasProgress = false
         if item.type == "Series", let next = nextUpEpisode {
             let label = Self.episodeShortLabel(next)
-            let action = (next.userData?.playbackPositionTicks ?? 0) > 0 ? "Resume" : "Play"
-            title = "\(action) \(label)"
+            hasProgress = (next.userData?.playbackPositionTicks ?? 0) > 0
+            title = "\(hasProgress ? "Resume" : "Play") \(label)"
         } else if (item.userData?.playbackPositionTicks ?? 0) > 0 {
+            hasProgress = true
             title = "Resume"
         } else {
             title = "Play"
         }
         playButton.style(title: title, icon: "play.fill", isPrimary: true)
+        restartButton.isHidden = !hasProgress
     }
 
     /// Formats an episode as "S2:E5" for the Play button.
@@ -446,10 +451,18 @@ final class DetailViewController: UIViewController {
         playButton.addTarget(self, action: #selector(playTapped), for: .primaryActionTriggered)
         buttonStack.addArrangedSubview(playButton)
 
+        restartButton.style(title: "From Beginning", icon: "arrow.counterclockwise", isPrimary: false)
+        restartButton.addTarget(self, action: #selector(restartTapped), for: .primaryActionTriggered)
+        buttonStack.addArrangedSubview(restartButton)
+
         isFavorite = item.userData?.isFavorite ?? false
         updateListButton()
         listButton.addTarget(self, action: #selector(listTapped), for: .primaryActionTriggered)
         buttonStack.addArrangedSubview(listButton)
+
+        moreButton.style(title: "", icon: "ellipsis", isPrimary: false)
+        moreButton.addTarget(self, action: #selector(moreTapped), for: .primaryActionTriggered)
+        buttonStack.addArrangedSubview(moreButton)
 
         contentStack.addArrangedSubview(buttonStack)
         // The action buttons sit at the leading edge — scrolling up from the
@@ -802,16 +815,16 @@ final class DetailViewController: UIViewController {
         Motion.cascade(Array(rows.prefix(6)), distance: 10, stagger: 0.04)
     }
 
-    private func playEpisode(_ episode: JellyfinItem) {
+    private func playEpisode(_ episode: JellyfinItem, fromBeginning: Bool = false) {
         track(Task { [weak self] in
             guard let self else { return }
-            await self.playEpisodeResolved(episode)
+            await self.playEpisodeResolved(episode, fromBeginning: fromBeginning)
         })
     }
 
-    private func playEpisodeResolved(_ episode: JellyfinItem) async {
+    private func playEpisodeResolved(_ episode: JellyfinItem, fromBeginning: Bool = false) async {
         guard let url = await JellyfinAPI.shared.playbackURL(itemId: episode.id) else { return }
-        let startTicks = episode.userData?.playbackPositionTicks ?? 0
+        let startTicks = fromBeginning ? 0 : (episode.userData?.playbackPositionTicks ?? 0)
         let displayTitle = "S\(episode.parentIndexNumber ?? 0)E\(episode.indexNumber ?? 0) - \(episode.name)"
         Log.debug(.detail, "Play \(displayTitle) startTicks=\(startTicks / 10_000_000)s")
         let playerVC = PlayerViewController(streamURL: url, itemId: episode.id, title: displayTitle, startPositionTicks: startTicks)
@@ -860,6 +873,56 @@ final class DetailViewController: UIViewController {
     }
 
     // MARK: - Actions
+
+    /// Play the resolved item from 0:00, ignoring the resume position.
+    @objc private func restartTapped() {
+        if item.type == "Series" {
+            if let next = nextUpEpisode { playEpisode(next, fromBeginning: true) }
+            return
+        }
+        track(Task { [weak self] in
+            guard let self else { return }
+            guard let url = await JellyfinAPI.shared.playbackURL(itemId: self.item.id) else { return }
+            let playerVC = PlayerViewController(
+                streamURL: url, itemId: self.item.id,
+                title: self.item.seriesName ?? self.item.name,
+                startPositionTicks: 0
+            )
+            playerVC.configureChapters(from: self.item)
+            playerVC.configureInfoPanel(from: self.item)
+            self.present(playerVC, animated: true)
+        })
+    }
+
+    /// Watched-state management. Clearing marks the item (or the whole
+    /// series — Jellyfin cascades on a series id) unwatched AND resets
+    /// every resume position.
+    @objc private func moreTapped() {
+        let isSeries = item.type == "Series"
+        let sheet = UIAlertController(title: item.name, message: nil, preferredStyle: .actionSheet)
+        sheet.addAction(UIAlertAction(title: isSeries ? "Mark All Watched" : "Mark as Watched",
+                                      style: .default) { [weak self] _ in
+            self?.setPlayedAndRefresh(true)
+        })
+        sheet.addAction(UIAlertAction(
+            title: isSeries ? "Reset Series Progress" : "Clear Progress (Mark Unwatched)",
+            style: .destructive) { [weak self] _ in
+            self?.setPlayedAndRefresh(false)
+        })
+        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        present(sheet, animated: true)
+    }
+
+    private func setPlayedAndRefresh(_ played: Bool) {
+        track(Task { [weak self] in
+            guard let self else { return }
+            await JellyfinAPI.shared.setPlayed(itemId: self.item.id, played: played)
+            // Same refresh path playback uses: re-fetch item + episodes,
+            // and let Home's Continue Watching row update itself.
+            self.refreshAfterPlayback()
+            NotificationCenter.default.post(name: .playbackStateChanged, object: nil)
+        })
+    }
 
     @objc private func playTapped() {
         if item.type == "Series" {

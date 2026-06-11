@@ -90,12 +90,13 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
     /// Wall-clock when the user paused; drives catch-up resume.
     private var pausedAtWallClock: Date?
 
-    @objc private func playPausePressed() {
+    @objc func playPausePressed() {
         guard let player else { return }
         if player.timeControlStatus != .paused {
             pausedAtWallClock = Date()
             player.pause()
             Perf.mark("live PAUSED")
+            showPill("  ⏸ PAUSED  ", autoHide: false)
             return
         }
         let gap = pausedAtWallClock.map { Date().timeIntervalSince($0) } ?? 0
@@ -108,6 +109,7 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
                start: pausedAt.addingTimeInterval(-5),
                durationMinutes: 240) {
             Perf.mark("live RESUME via catch-up, gap=\(Int(gap))s")
+            showPill("  ▶ CATCHING UP FROM WHERE YOU PAUSED  ")
             let item = AVPlayerItem(url: url)
             statusObserver = item.observe(\.status, options: [.new]) { [weak self] item, _ in
                 if item.status == .readyToPlay {
@@ -118,6 +120,7 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
             player.replaceCurrentItem(with: item)
         } else {
             Perf.mark("live RESUME in-buffer, gap=\(Int(gap))s")
+            showPill("  ▶  ")
             player.play()
         }
         pausedAtWallClock = nil
@@ -313,10 +316,11 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
         showPill(text)
     }
 
-    private func showPill(_ text: String) {
+    private func showPill(_ text: String, autoHide: Bool = true) {
         verifyPill.text = text
         pillTimer?.invalidate()
         UIView.animate(withDuration: 0.35) { self.verifyPill.alpha = 1 }
+        guard autoHide else { return }
         pillTimer = Timer.scheduledTimer(withTimeInterval: 4, repeats: false) { [weak self] _ in
             self?.hideVerifyPill()
         }

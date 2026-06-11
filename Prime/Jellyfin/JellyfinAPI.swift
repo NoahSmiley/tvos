@@ -657,6 +657,26 @@ final class JellyfinAPI {
         return data
     }
 
+    /// Played-state toggles. POST marks watched, DELETE clears watched AND
+    /// the resume position; on a series/season id the server cascades to
+    /// every episode.
+    func setPlayed(itemId: String, played: Bool) async {
+        guard let userId, let url = buildURL(path: "Users/\(userId)/PlayedItems/\(itemId)") else { return }
+        var request = URLRequest(url: url)
+        request.httpMethod = played ? "POST" : "DELETE"
+        request.setValue(authHeader, forHTTPHeaderField: "X-Emby-Authorization")
+        do {
+            let (_, response) = try await session.data(for: request)
+            let code = (response as? HTTPURLResponse)?.statusCode ?? -1
+            guard (200...299).contains(code) else {
+                Log.error(.jellyfin, "setPlayed(\(played)) HTTP \(code)")
+                return
+            }
+        } catch {
+            Log.error(.jellyfin, "setPlayed failed: \(error)")
+        }
+    }
+
     private func post(path: String, body: [String: Any]) async throws {
         guard let url = buildURL(path: path) else { throw JellyfinError.notConfigured }
 

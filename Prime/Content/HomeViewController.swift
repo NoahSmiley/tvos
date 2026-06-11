@@ -124,6 +124,18 @@ final class HomeViewController: UIViewController {
 
     /// Entering Home always lands on the hero (when populated) instead of
     /// whichever card happens to win the geometric focus search.
+    /// Focus returning to the hero always reveals the full masthead — the
+    /// engine alone only scrolls enough to expose the focused element.
+    override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
+        super.didUpdateFocus(in: context, with: coordinator)
+        if let next = context.nextFocusedView, next.isDescendant(of: heroBanner),
+           scrollView.contentOffset.y > 0 {
+            coordinator.addCoordinatedAnimations({
+                self.scrollView.setContentOffset(.zero, animated: false)
+            })
+        }
+    }
+
     override var preferredFocusEnvironments: [UIFocusEnvironment] {
         heroBanner.isHidden ? super.preferredFocusEnvironments : [heroBanner]
     }
@@ -350,9 +362,30 @@ final class HomeViewController: UIViewController {
         guard !additions.isEmpty else { return }
         heroItems.append(contentsOf: additions)
         heroItems = Array(heroItems.prefix(8))
+        let firstReveal = heroBanner.isHidden
         heroBanner.isHidden = false
         var rng = SeededRandom(seed: heroOrderSeed)
         heroBanner.setItems(heroItems.shuffled(using: &rng))
+        if firstReveal {
+            // Boot race: rows that landed first pulled focus (and the
+            // scroll) down-page before the hero existed. Reclaim the
+            // masthead: reset the offset, hand focus to the hero, and pin
+            // the top once more after any in-flight focus scroll settles —
+            // unless the user has already moved into the rows.
+            scrollView.setContentOffset(.zero, animated: false)
+            setNeedsFocusUpdate()
+            updateFocusIfNeeded()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
+                guard let self, self.scrollView.contentOffset.y > 0 else { return }
+                let focused = UIScreen.main.focusedView
+                let userIsInRows = focused.map {
+                    $0.isDescendant(of: self.scrollView) && !$0.isDescendant(of: self.heroBanner)
+                } ?? false
+                if !userIsInRows {
+                    self.scrollView.setContentOffset(.zero, animated: false)
+                }
+            }
+        }
         // The page is focusable now — end the boot state (focus moves off
         // the collapsed rail onto the hero).
         (parent as? RootViewController)?.contentDidBecomeFocusable()
