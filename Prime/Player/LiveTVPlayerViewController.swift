@@ -249,6 +249,7 @@ final class LiveTVPlayerViewController: UIViewController {
         statusObserver?.invalidate()
         qualityMonitor.detach()
         pillTimer?.invalidate()
+        liveClockTimer?.invalidate()
         scanTimer?.invalidate()
         positionTimer?.invalidate()
         reportTimer?.invalidate()
@@ -467,10 +468,11 @@ final class LiveTVPlayerViewController: UIViewController {
             Task { @MainActor in
                 guard let self else { return }
                 if status == .readyToPlay {
-                    // Stable behind-live anchor: playhead position paired
-                    // with the wall clock at join.
+                    // Stable behind-live anchor: wall clock at join, played
+                    // content integrated from here by our own timer.
                     self.liveJoinWall = Date()
                     self.liveJoinPosition = item.currentTime().seconds
+                    self.playedSeconds = 0
                     self.player?.play()
                 }
                 if status != .unknown { self.spinner.stopAnimating() }
@@ -492,6 +494,7 @@ final class LiveTVPlayerViewController: UIViewController {
         }
         videoView.playerLayer.player = player
         spinner.startAnimating()
+        startLiveClock()
 
         // Update channel info on overlay
         pendingScrub = 0
@@ -502,7 +505,7 @@ final class LiveTVPlayerViewController: UIViewController {
         nowPlayingInfoLabel.text = "Loading..."
 
         epgTask?.cancel()
-        if let program = EPGStore.shared.current(forStream: stream.streamId) {
+        if let program = currentEPGProgram() {
             // Guide store answers instantly — no per-zap network.
             applyNowPlaying(program)
         } else {
@@ -1049,8 +1052,7 @@ final class LiveTVPlayerViewController: UIViewController {
         if !isLive, let d = player?.currentItem?.duration.seconds, d.isFinite, d > 0 {
             return d / Double(trackWidth)
         }
-        if let program = currentProgram ?? EPGStore.shared.current(forStream: currentStream.streamId),
-           program.end > program.start {
+        if let program = currentEPGProgram(), program.end > program.start {
             return program.end.timeIntervalSince(program.start) / Double(trackWidth)
         }
         if let range = player?.currentItem?.seekableTimeRanges.last?.timeRangeValue {
@@ -1065,27 +1067,45 @@ final class LiveTVPlayerViewController: UIViewController {
     private var timeshiftAnchor: Date?
     private var liveJoinWall: Date?
     private var liveJoinPosition: Double = 0
+    /// Our own integration of "seconds of content actually played" — the
+    /// ONLY trustworthy playback clock on this provider. Stream timelines
+    /// jump across discontinuities and the embedded program-date-time is
+    /// garbage, so nothing display-related reads them.
+    private var playedSeconds: Double = 0
+    private var liveClockTimer: Timer?
 
-    /// Seconds behind the live edge, from STABLE signals only — HLS
-    /// program-date-time when the playlist carries it, else the join
-    /// anchor. The seekable window is never consulted for display: this
-    /// provider's windows slide and flip between discontinuity ranges,
-    /// which had the knob wandering across the bar with no input.
+    private func startLiveClock() {
+        liveClockTimer?.invalidate()
+        liveClockTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            if self.player?.timeControlStatus == .playing {
+                self.playedSeconds += 0.25
+            }
+        }
+    }
+
+    /// Seconds behind the live edge: wall time since join minus content
+    /// played. Pauses and stalls grow it; playback holds it; seeks adjust
+    /// it explicitly at commit. No stream-timeline inputs.
     private func stableBehindLive(item: AVPlayerItem) -> Double {
-        let position = scrubBase ?? item.currentTime().seconds
         if let anchor = timeshiftAnchor {
+            let position = scrubBase ?? item.currentTime().seconds
             return max(0, Date().timeIntervalSince(anchor.addingTimeInterval(position)))
         }
-        if let pdt = item.currentDate() {
-            let offset = position - item.currentTime().seconds
-            return max(0, Date().timeIntervalSince(pdt.addingTimeInterval(offset)))
+        guard let joinWall = liveJoinWall else { return 0 }
+        return max(0, Date().timeIntervalSince(joinWall) - playedSeconds)
+    }
+
+    /// Guide lookup chain: the playing stream may be a quality VARIANT
+    /// whose id carries no guide data — fall back to the lineup channel
+    /// this player was opened on, which is where the sweep keyed it.
+    private func currentEPGProgram() -> LiveProgram? {
+        if let cached = currentProgram, cached.end > Date() { return cached }
+        if let p = EPGStore.shared.current(forStream: currentStream.streamId) { return p }
+        if channels.indices.contains(currentChannelIndex) {
+            return EPGStore.shared.current(forStream: channels[currentChannelIndex].streamId)
         }
-        if let joinWall = liveJoinWall {
-            let wallElapsed = Date().timeIntervalSince(joinWall)
-            let played = position - liveJoinPosition
-            return max(0, wallElapsed - played)
-        }
-        return 0
+        return nil
     }
 
     /// Scrub bounds. Live with guide data on an archive channel: the WHOLE
@@ -1100,8 +1120,7 @@ final class LiveTVPlayerViewController: UIViewController {
         if isLive {
             let now = Date()
             let watching = watchingWallClock(item: item, range: range)
-            if let program = currentProgram ?? EPGStore.shared.current(forStream: currentStream.streamId),
-               currentStream.hasArchive {
+            if let program = currentEPGProgram(), currentStream.hasArchive {
                 minOffset = program.start.timeIntervalSince(watching)
             }
             // Never scrub into the future.
@@ -1321,12 +1340,8 @@ final class LiveTVPlayerViewController: UIViewController {
             }
             return
         }
-        if let cached = currentProgram, cached.end <= Date() {
-            // The show rolled over while the bar was up — re-resolve so the
-            // timeline doesn't sit clamped at 100%.
-            currentProgram = EPGStore.shared.current(forStream: currentStream.streamId)
-        }
-        let program = currentProgram ?? EPGStore.shared.current(forStream: currentStream.streamId)
+        if let cached = currentProgram, cached.end <= Date() { currentProgram = nil }
+        let program = currentEPGProgram()
         if let program, program.end > program.start {
             // Track = the SHOW. Red tick = where live is in it; knob = you.
             let duration = program.end.timeIntervalSince(program.start)
@@ -1423,6 +1438,7 @@ final class LiveTVPlayerViewController: UIViewController {
         player?.seek(to: CMTime(seconds: target, preferredTimescale: 600),
                      toleranceBefore: .zero,
                      toleranceAfter: CMTime(seconds: 1, preferredTimescale: 600))
+        if isLive { playedSeconds += (target - base) }
         player?.play()
         refreshControlBar()
         scheduleSurfHide()
