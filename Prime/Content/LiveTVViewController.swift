@@ -313,7 +313,7 @@ final class LiveTVViewController: UIViewController {
         guard let dir = FileManager.default.urls(for: .applicationSupportDirectory,
                                                  in: .userDomainMask).first else { return nil }
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("livetv-catalog-v2.json")
+        return dir.appendingPathComponent("livetv-catalog-v3.json")
     }
 
     /// Renders last session's channel shelves instantly. Returns true when
@@ -367,7 +367,7 @@ final class LiveTVViewController: UIViewController {
                     for cat in allCats {
                         let catName = cat.categoryName.uppercased()
                         if section.keywords.contains(where: { catName.contains($0) }) &&
-                           (catName.hasPrefix("US") || catName.contains("4K")) {
+                           (catName.hasPrefix("US") || catName.contains("4K") || catName.hasPrefix("GO")) {
                             ids.append(cat.categoryId)
                         }
                     }
@@ -400,7 +400,7 @@ final class LiveTVViewController: UIViewController {
                             if junkPatterns.contains(where: { upper.contains($0) }) { return false }
                             if upper.contains("|") {
                                 let prefix = upper.components(separatedBy: "|").first?.trimmingCharacters(in: .whitespaces) ?? ""
-                                if prefix != "US" && prefix != "4K" && !prefix.isEmpty { return false }
+                                if prefix != "US" && prefix != "4K" && prefix != "GO" && !prefix.isEmpty { return false }
                             }
                             // Curate to the YouTube TV lineup — the provider
                             // firehose buried the channels anyone watches.

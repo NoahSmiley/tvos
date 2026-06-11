@@ -381,51 +381,59 @@ enum ChannelLineup {
         "MEXICANO", "UNIVERSO", "TR3S", "BANDAMAX", "TELEHIT", "TLNOVELAS",
         "DE PELICULA", "DE PELÍCULA", "FOROTV", "PASIONES", "CINELATINO",
         "WAPA", "FILIPINO", "PINOY", "GMA ", "TFC", "CINE SONY", "AZTECA",
-        "CARACOL", "RCN", "ANTENA 3", "NTN 24", "TYC"
+        "CARACOL", "RCN", "ANTENA 3", "NTN 24", "TYC", "VAULT", "ARCHIVES"
     ]
 
-    /// National feeds matched exactly against the cleaned base name.
+    /// EXACT national-feed names only (audited against the provider's real
+    /// catalog). Prefix matching is gone — it dragged in 25 markets of
+    /// affiliates, every regional sports network, nine beIN feeds, and the
+    /// full premium-multiplex flood. One New York affiliate represents each
+    /// broadcaster.
     private static let exact: Set<String> = [
-        "ABC", "CBS", "NBC", "FOX", "THE CW", "CW", "PBS", "ION", "MYNETWORKTV",
-        "A&E", "AMC", "ANIMAL PLANET", "BBC AMERICA", "BBC NEWS", "BBC WORLD NEWS",
-        "BET", "BET HER", "BRAVO", "BOUNCE", "BTN", "BIG TEN NETWORK",
-        "CARTOON NETWORK", "ADULT SWIM", "CMT", "CNBC", "CNN", "HLN",
-        "COMEDY CENTRAL", "COURT TV", "COZI TV", "DABL", "E!",
-        "FOOD NETWORK", "FREEFORM", "FS1", "FS2", "FX", "FXM", "FXX",
-        "FOX BUSINESS", "FOX NEWS", "FOX NEWS CHANNEL", "FOX WEATHER",
-        "GOLF", "GOLF CHANNEL", "GREAT AMERICAN FAMILY", "GSN", "GAME SHOW NETWORK",
-        "HGTV", "HSN", "HISTORY", "HISTORY CHANNEL", "IFC", "ID",
-        "INVESTIGATION DISCOVERY", "LIFETIME", "LMN", "FYI", "LAW & CRIME",
-        "MAGNOLIA NETWORK", "MOTORTREND", "MOTOR TREND", "MSNBC", "MS NOW",
-        "NBA TV", "NBC NEWS NOW", "NATIONAL GEOGRAPHIC", "NAT GEO", "NAT GEO WILD",
-        "NATGEO WILD", "NEWSMAX", "NEWSNATION", "NFL NETWORK", "NFL REDZONE",
-        "REDZONE", "OWN", "OXYGEN", "PARAMOUNT NETWORK", "POP", "QVC",
-        "SEC NETWORK", "ACC NETWORK", "ACCN", "CBS SPORTS NETWORK",
-        "SMITHSONIAN", "SMITHSONIAN CHANNEL", "SUNDANCE", "SUNDANCETV",
-        "SYFY", "TBS", "TCM", "TLC", "TNT", "TRAVEL CHANNEL", "TRUTV", "TRU TV",
-        "TV LAND", "TVLAND", "USA", "USA NETWORK", "VH1", "WE TV", "WETV",
-        "WEATHER CHANNEL", "THE WEATHER CHANNEL", "TENNIS CHANNEL", "TENNIS",
-        "STADIUM", "FANDUEL TV", "FANDUEL", "FOX SOCCER PLUS", "WILLOW",
-        "VICE", "VICE TV", "MGM+", "MGM PLUS", "SHOWTIME", "STARZ", "ENCORE",
-        "OUTSIDE TV", "SPORTSGRID"
-    ]
-
-    /// Families with multiplex/affiliate variants ("ESPN 2", "HBO ZONE",
-    /// "ABC 7 NEW YORK") — prefix-matched, still subject to exclusions.
-    private static let prefixes: [String] = [
-        "ESPN", "HBO", "CINEMAX", "SHOWTIME", "STARZ", "ENCORE", "C-SPAN", "CSPAN",
-        "NICK", "TEENNICK", "TEEN NICK", "DISNEY", "HALLMARK", "MTV", "DISCOVERY",
-        "ABC ", "NBC ", "CBS ", "FOX ", "CW ", "PBS ", "ION ", "BEIN SPORTS",
-        "NFL ", "OXYGEN", "BRAVO", "AMC "
+        "ABC", "ABC WABC NEW YORK", "ABC NEWS", "ABC NEWS LIVE", "ABC LOCALISH",
+        "A&E", "ACC NETWORK", "ACCN", "ADULT SWIM", "AMC", "ANIMAL PLANET",
+        "BBC AMERICA", "BBC NEWS", "BBC WORLD NEWS", "BET", "BET HER",
+        "BIG TEN NETWORK", "BTN", "BOUNCE", "BRAVO",
+        "C-SPAN", "C-SPAN 1", "C-SPAN 2", "C-SPAN 3", "C-SPAN2", "CSPAN",
+        "CARTOON NETWORK", "CBS", "CBS WCBS NEW YORK", "CBS NEWS",
+        "CBS SPORTS NETWORK", "CMT", "CNBC", "CNN", "COMEDY CENTRAL",
+        "COURT TV", "COZI TV", "CW WPIX NEW YORK", "THE CW", "CW", "DABL",
+        "DISCOVERY", "DISCOVERY CHANNEL", "DISCOVERY TURBO",
+        "DISNEY CHANNEL", "DISNEY JR", "DISNEY JUNIOR", "DISNEY XD", "E!",
+        "ESPN", "ESPN 2", "ESPN2", "ESPN U", "ESPNU", "ESPNEWS", "ESPN NEWS",
+        "FANDUEL TV", "FOOD NETWORK", "FOX", "FOX WNYW NEW YORK",
+        "FOX BUSINESS", "FOX BUSINESS NETWORK", "FOX NEWS", "FOX NEWS CHANNEL",
+        "FOX SOUL", "FOX WEATHER", "FOX SPORTS 1", "FOX SPORTS 2", "FS1", "FS2",
+        "FOX SOCCER", "FOX SOCCER PLUS", "FREEFORM", "FX", "FXM", "FXX", "FYI",
+        "GOLF CHANNEL", "GREAT AMERICAN FAMILY", "GSN", "GAME SHOW NETWORK",
+        "HALLMARK", "HALLMARK CHANNEL", "HALLMARK FAMILY", "HALLMARK MYSTERY",
+        "HBO", "HBO 2", "HBO2", "CINEMAX", "HGTV", "HISTORY", "HISTORY CHANNEL",
+        "HLN", "HSN", "ID", "IFC", "INVESTIGATION DISCOVERY", "ION",
+        "LIFETIME", "LMN", "LAW & CRIME", "MAGNOLIA NETWORK", "MGM+", "MGM PLUS",
+        "MOTORTREND", "MOTOR TREND", "MSNBC", "MS NOW",
+        "MTV", "MTV2", "MTV 2", "MTV CLASSIC",
+        "NAT GEO", "NATIONAL GEOGRAPHIC", "NAT GEO WILD", "NATGEO WILD",
+        "NBA TV", "NBC WNBC NEW YORK", "NBC NEWS NOW", "NEWSMAX", "NEWSNATION",
+        "NFL NETWORK", "NFL REDZONE", "NFL RED ZONE", "REDZONE", "RED ZONE",
+        "NICKELODEON", "NICK JR", "NICK JR.", "NICKTOONS", "NICK TOONS",
+        "TEENNICK", "TEEN NICK", "OUTSIDE TV", "OWN", "OXYGEN",
+        "OXYGEN TRUE CRIME", "PARAMOUNT NETWORK", "PBS", "PBS WNET NEW YORK",
+        "POP", "QVC", "SEC NETWORK", "SHOWTIME", "SHOWTIME 2",
+        "SMITHSONIAN CHANNEL", "SMITHSONIAN", "SPORTSGRID", "STADIUM",
+        "STARZ", "STARZ ENCORE", "SUNDANCE", "SUNDANCETV", "SYFY", "TBS", "TCM",
+        "TENNIS", "TENNIS CHANNEL", "TLC", "TNT", "TRAVEL CHANNEL",
+        "TRUTV", "TRU TV", "TV LAND", "TVLAND", "USA", "USA NETWORK", "VH1",
+        "VICE", "VICE TV", "WE TV", "WETV", "THE WEATHER CHANNEL",
+        "WEATHER CHANNEL", "BEIN SPORTS", "BEIN SPORTS XTRA",
+        "BEIN SPORTS ENGLISH 1", "BEIN SPORTS ENGLISH 2",
+        "WILLOW CRICKET", "WILLOW CRICKET EXTRA", "MYNETWORKTV"
     ]
 
     static func isIncluded(_ providerName: String) -> Bool {
         let base = ChannelNames.base(providerName).uppercased()
         guard !base.isEmpty else { return false }
         for bad in excluded where base.contains(bad) { return false }
-        if exact.contains(base) { return true }
-        for prefix in prefixes where base.hasPrefix(prefix) { return true }
-        return false
+        return exact.contains(base)
     }
 }
 

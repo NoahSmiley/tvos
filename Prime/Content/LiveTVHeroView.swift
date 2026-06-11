@@ -1,14 +1,42 @@
 import UIKit
 import AVFoundation
 
-/// Frames captured from the billboard's live preview, by streamId. The guide
-/// data carries no artwork, so the app generates its own: every channel you
-/// preview contributes a real program still that the channel cards then wear
-/// as backdrops.
+/// Frame bursts captured from the billboard's live preview, by streamId.
+/// True per-card live streams are impossible on IPTV (every stream consumes
+/// a provider connection), so each previewed channel contributes a short
+/// flipbook — cards loop it and the page reads as live, YouTube TV-style,
+/// at zero connection cost.
 enum ChannelStills {
-    static let cache = NSCache<NSNumber, UIImage>()
+    final class FrameBox {
+        var frames: [UIImage] = []
+    }
+
+    static let cache: NSCache<NSNumber, FrameBox> = {
+        let c = NSCache<NSNumber, FrameBox>()
+        c.countLimit = 24
+        return c
+    }()
+
+    static func frames(for streamId: Int) -> [UIImage] {
+        cache.object(forKey: NSNumber(value: streamId))?.frames ?? []
+    }
+
     static func still(for streamId: Int) -> UIImage? {
-        cache.object(forKey: NSNumber(value: streamId))
+        frames(for: streamId).first
+    }
+
+    /// Appends a frame, returning the new count. A fresh burst resets the box.
+    static func append(_ image: UIImage, for streamId: Int, resetting: Bool) -> Int {
+        let key = NSNumber(value: streamId)
+        let box: FrameBox
+        if !resetting, let existing = cache.object(forKey: key) {
+            box = existing
+        } else {
+            box = FrameBox()
+            cache.setObject(box, forKey: key)
+        }
+        box.frames.append(image)
+        return box.frames.count
     }
 }
 
@@ -479,41 +507,48 @@ final class LiveTVHeroView: UIView {
 
     private static let stillContext = CIContext()
 
-    /// A couple of seconds into the preview, lift one frame and hand it to
-    /// the channel cards — the page's imagery grows out of actual browsing.
+    /// A beat into the preview, lift a BURST of frames (~5s of television at
+    /// ~1.5fps) and hand it to the channel cards as a loopable flipbook.
     private func scheduleStillCapture(streamId: Int, item: AVPlayerItem, output: AVPlayerItemVideoOutput) {
         captureTask?.cancel()
         captureTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 2_200_000_000)
-            guard let self, !Task.isCancelled, self.currentStreamId == streamId,
-                  self.player?.currentItem === item else { return }
-            let time = item.currentTime()
-            guard output.hasNewPixelBuffer(forItemTime: time),
-                  let buffer = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) else {
-                // Stream not rendering yet — one retry covers slow starts.
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
-                guard !Task.isCancelled, self.currentStreamId == streamId,
-                      let retry = output.copyPixelBuffer(forItemTime: item.currentTime(),
-                                                         itemTimeForDisplay: nil) else { return }
-                Self.storeStill(retry, streamId: streamId)
-                return
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            var captured = 0
+            for _ in 0..<12 {
+                guard let self, !Task.isCancelled, self.currentStreamId == streamId,
+                      self.player?.currentItem === item else { return }
+                let time = item.currentTime()
+                if output.hasNewPixelBuffer(forItemTime: time),
+                   let buffer = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) {
+                    captured += 1
+                    Self.storeFrame(buffer, streamId: streamId, isFirst: captured == 1,
+                                    burstDone: captured == 8)
+                    if captured >= 8 { return }
+                }
+                try? await Task.sleep(nanoseconds: 650_000_000)
             }
-            Self.storeStill(buffer, streamId: streamId)
         }
     }
 
-    private static func storeStill(_ buffer: CVPixelBuffer, streamId: Int) {
+    private static func storeFrame(_ buffer: CVPixelBuffer, streamId: Int,
+                                   isFirst: Bool, burstDone: Bool) {
         Task.detached(priority: .utility) {
             let ci = CIImage(cvPixelBuffer: buffer)
-            // ~640px wide is plenty for a 320pt card backdrop.
-            let scale = 640.0 / max(ci.extent.width, 1)
+            // ~480px wide is plenty for a 320pt card backdrop; JPEG-backed so
+            // off-screen channels stay cheap until their frames render.
+            let scale = 480.0 / max(ci.extent.width, 1)
             let scaled = ci.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-            guard let cg = stillContext.createCGImage(scaled, from: scaled.extent) else { return }
-            let image = UIImage(cgImage: cg)
+            guard let cg = stillContext.createCGImage(scaled, from: scaled.extent),
+                  let jpeg = UIImage(cgImage: cg).jpegData(compressionQuality: 0.7),
+                  let image = UIImage(data: jpeg) else { return }
             await MainActor.run {
-                ChannelStills.cache.setObject(image, forKey: NSNumber(value: streamId))
-                NotificationCenter.default.post(name: .channelStillCaptured, object: nil,
-                                                userInfo: ["streamId": streamId])
+                let count = ChannelStills.append(image, for: streamId, resetting: isFirst)
+                // Notify when the first frame lands (instant still) and when
+                // the loop is worth animating.
+                if count == 1 || count == 4 || burstDone {
+                    NotificationCenter.default.post(name: .channelStillCaptured, object: nil,
+                                                    userInfo: ["streamId": streamId])
+                }
             }
         }
     }

@@ -115,7 +115,7 @@ final class LiveTVRowView: UIView {
         guard streamIds.contains(streamId) else { return }
         for cell in collectionView.visibleCells {
             guard let cell = cell as? LiveTVChannelCell, cell.streamId == streamId else { continue }
-            cell.applyStill(ChannelStills.still(for: streamId), animated: true)
+            cell.applyFrames(ChannelStills.frames(for: streamId), animated: true)
         }
     }
 }
