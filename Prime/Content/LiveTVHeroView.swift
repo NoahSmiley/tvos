@@ -9,12 +9,32 @@ import AVFoundation
 enum ChannelStills {
     static let cache: NSCache<NSNumber, UIImage> = {
         let c = NSCache<NSNumber, UIImage>()
-        c.countLimit = 32
+        c.countLimit = 48
         return c
     }()
 
+    /// Disk tier (Caches/livetv-stills): the page's imagery survives
+    /// relaunches, so the hero and cards show real frames instantly while
+    /// the provider crawls through its connect.
+    private static let dir: URL? = {
+        guard let base = FileManager.default.urls(for: .cachesDirectory,
+                                                  in: .userDomainMask).first else { return nil }
+        let d = base.appendingPathComponent("livetv-stills", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }()
+
     static func still(for streamId: Int) -> UIImage? {
-        cache.object(forKey: NSNumber(value: streamId))
+        if let hit = cache.object(forKey: NSNumber(value: streamId)) { return hit }
+        guard let dir, let img = UIImage(contentsOfFile:
+            dir.appendingPathComponent("\(streamId).jpg").path) else { return nil }
+        cache.setObject(img, forKey: NSNumber(value: streamId))
+        return img
+    }
+
+    static func persist(_ image: UIImage, for streamId: Int) {
+        guard let dir, let data = image.jpegData(compressionQuality: 0.72) else { return }
+        try? data.write(to: dir.appendingPathComponent("\(streamId).jpg"), options: .atomic)
     }
 }
 
@@ -42,6 +62,9 @@ final class LiveTVHeroView: UIView {
     // scrims on top keeping the text column legible.
     private let baseGradient = CAGradientLayer()
     private let previewView = PreviewVideoView()
+    /// Last captured frame of the billboard channel, shown the instant the
+    /// channel lands (video crossfades in over it when the stream is ready).
+    private let stillBackdrop = UIImageView()
     private let leftScrim = CAGradientLayer()
     private let bottomGradient = CAGradientLayer()
 
@@ -105,6 +128,12 @@ final class LiveTVHeroView: UIView {
         baseGradient.colors = [UIColor(white: 0.10, alpha: 1).cgColor, AppTheme.background.cgColor]
         baseGradient.locations = [0.0, 1.0]
         layer.addSublayer(baseGradient)
+
+        stillBackdrop.contentMode = .scaleAspectFill
+        stillBackdrop.clipsToBounds = true
+        stillBackdrop.alpha = 0
+        stillBackdrop.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stillBackdrop)
 
         previewView.alpha = 0
         previewView.playerLayer.videoGravity = .resizeAspectFill
@@ -205,6 +234,11 @@ final class LiveTVHeroView: UIView {
             // at 460pt over half of every shot was cropped away.
             heightAnchor.constraint(equalToConstant: 620),
 
+            stillBackdrop.topAnchor.constraint(equalTo: topAnchor),
+            stillBackdrop.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stillBackdrop.trailingAnchor.constraint(equalTo: trailingAnchor),
+            stillBackdrop.bottomAnchor.constraint(equalTo: previewView.bottomAnchor),
+
             previewView.topAnchor.constraint(equalTo: topAnchor),
             previewView.leadingAnchor.constraint(equalTo: leadingAnchor),
             previewView.trailingAnchor.constraint(equalTo: trailingAnchor),
@@ -285,6 +319,15 @@ final class LiveTVHeroView: UIView {
 
         guard changed else { return }
         loadLogo(stream: stream, fallbackIcon: fallbackIcon)
+        // Imagery now, video when the provider gets around to it.
+        if let still = ChannelStills.still(for: stream.streamId) {
+            stillBackdrop.image = still
+            if previewView.alpha < 1 {
+                UIView.animate(withDuration: 0.3) { self.stillBackdrop.alpha = 1 }
+            }
+        } else if previewView.alpha < 1 {
+            stillBackdrop.alpha = 0
+        }
         // Keep the current preview playing while the user browses — the
         // switch happens only after focus settles, and only once the new
         // stream is ready (no black gap, no churn).
@@ -418,8 +461,11 @@ final class LiveTVHeroView: UIView {
         // Already showing this channel: nothing to do (returning focus to
         // the previewing channel keeps its video untouched).
         guard streamId != previewingStreamId else { return }
+        // Browsing needs a settle delay; the very first connect of a
+        // session does not — every second there is pure perceived load.
+        let dwell: UInt64 = (player == nil && pendingPlayer == nil) ? 150_000_000 : 1_000_000_000
         previewTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            try? await Task.sleep(nanoseconds: dwell)
             guard let self, !Task.isCancelled, self.currentStreamId == streamId,
                   self.previewingStreamId != streamId,
                   self.window != nil, self.isOnscreen else { return }
@@ -499,6 +545,7 @@ final class LiveTVHeroView: UIView {
                             self.previewView.alpha = 1
                         }
                     }
+                    UIView.animate(withDuration: 0.7) { self.stillBackdrop.alpha = 0 }
                     self.scheduleStillCapture(streamId: streamId, item: observed, output: output)
                     self.previewMonitor.onUpdate = { m in
                         VerifiedQualityStore.record(streamId: streamId, m)
@@ -547,6 +594,7 @@ final class LiveTVHeroView: UIView {
             let scaled = ci.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
             guard let cg = stillContext.createCGImage(scaled, from: scaled.extent) else { return }
             let image = UIImage(cgImage: cg)
+            ChannelStills.persist(image, for: streamId)
             await MainActor.run {
                 ChannelStills.cache.setObject(image, forKey: NSNumber(value: streamId))
                 NotificationCenter.default.post(name: .channelStillCaptured, object: nil,

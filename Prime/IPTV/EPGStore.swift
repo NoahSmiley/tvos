@@ -134,7 +134,13 @@ final class EPGStore {
         guard needed, let url = Self.diskURL else { return }
 
         let loaded = await Task.detached(priority: .userInitiated) { () -> DiskCache? in
-            guard let data = try? Data(contentsOf: url) else { return nil }
+            if let data = try? Data(contentsOf: url),
+               let cache = try? JSONDecoder().decode(DiskCache.self, from: data) {
+                return cache
+            }
+            // tvOS purged the file: fall back to the now/next micro-mirror
+            // in UserDefaults so cards still label instantly at launch.
+            guard let data = UserDefaults.standard.data(forKey: "epg.microMirror") else { return nil }
             return try? JSONDecoder().decode(DiskCache.self, from: data)
         }.value
         guard let loaded else { return }
@@ -189,6 +195,19 @@ final class EPGStore {
                 complete: complete)
             if let data = try? JSONEncoder().encode(cache) {
                 try? data.write(to: url, options: .atomic)
+            }
+            // Now/next only (~50KB) into UserDefaults — survives the
+            // Application Support purges that keep eating the file tier.
+            var micro: [Int: [LiveProgram]] = [:]
+            let cutoff = Date()
+            for (id, programs) in streamSnapshot {
+                let live = Array(programs.filter { $0.end > cutoff }.prefix(2))
+                if !live.isEmpty { micro[id] = live }
+            }
+            let microCache = DiskCache(byChannelId: [:], byStream: micro,
+                                       savedAt: stamp, complete: false)
+            if let mdata = try? JSONEncoder().encode(microCache), mdata.count < 250_000 {
+                UserDefaults.standard.set(mdata, forKey: "epg.microMirror")
             }
         }
     }

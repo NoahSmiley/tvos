@@ -85,9 +85,22 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
     /// AVPlayer buffers the HLS window, so pause/resume works for as long as
     /// the provider's live window allows.
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        for press in presses where press.type == .menu {
-            dismiss(animated: true)
-            return
+        for press in presses {
+            if press.type == .menu {
+                dismiss(animated: true)
+                return
+            }
+            if press.type == .playPause {
+                // Explicit toggle — passthrough proved unreliable for live
+                // items. AVPlayer buffers the HLS window, so resume picks
+                // up where you paused while the window allows.
+                if player?.timeControlStatus == .playing {
+                    player?.pause()
+                } else {
+                    player?.play()
+                }
+                return
+            }
         }
         super.pressesBegan(presses, with: event)
     }
