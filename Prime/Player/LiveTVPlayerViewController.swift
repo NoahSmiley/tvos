@@ -318,11 +318,9 @@ final class LiveTVPlayerViewController: UIViewController {
                 updateFocusIfNeeded()
                 return
             }
-            // UP from the scrubber dismisses the bar (or opens the channel
-            // strip on live when nothing else is up).
+            // UP from the scrubber: consume — there is nothing above it,
+            // and surprising the user with the channel strip was worse.
             if press.type == .upArrow, scrubberFocused, !isPanelVisible {
-                if isLive { hideSurf(); showSurf(withStrip: true) }
-                else { hideSurf() }
                 return
             }
             if press.type == .upArrow, !isPanelVisible, isLive, !stripVisible, !isSurfVisible {
@@ -682,6 +680,12 @@ final class LiveTVPlayerViewController: UIViewController {
     /// Chips toggle their own sheet: same chip closes, another switches.
     private var visiblePanelChip: FocusableButton?
 
+    @objc private func channelsChipTapped() {
+        hidePanel()
+        hideSurf()
+        showSurf(withStrip: true)
+    }
+
     @objc private func qualityChipTapped() { toggleChipPanel(qualityChip) { self.showQualityTab() } }
     @objc private func feedsChipTapped() { toggleChipPanel(feedsChip) { self.showFeedsTab() } }
     @objc private func tracksChipTapped() { toggleChipPanel(tracksChip) { self.showTracksTab() } }
@@ -861,6 +865,7 @@ final class LiveTVPlayerViewController: UIViewController {
     private let qualityChip = FocusableButton()
     private let feedsChip = FocusableButton()
     private let tracksChip = FocusableButton()
+    private let channelsChip = FocusableButton()
 
     private var chipsFocused: Bool {
         currentFocusView?.isDescendant(of: chipsRow) ?? false
@@ -1010,12 +1015,16 @@ final class LiveTVPlayerViewController: UIViewController {
         qualityChip.addTarget(self, action: #selector(qualityChipTapped), for: .primaryActionTriggered)
         feedsChip.addTarget(self, action: #selector(feedsChipTapped), for: .primaryActionTriggered)
         tracksChip.addTarget(self, action: #selector(tracksChipTapped), for: .primaryActionTriggered)
+        channelsChip.style(title: "Channels", icon: "rectangle.grid.2x2", isPrimary: false)
+        channelsChip.addTarget(self, action: #selector(channelsChipTapped), for: .primaryActionTriggered)
         feedsChip.isHidden = !isLive
+        channelsChip.isHidden = !isLive
         chipsRow.axis = .horizontal
         chipsRow.spacing = 14
         chipsRow.addArrangedSubview(qualityChip)
         chipsRow.addArrangedSubview(feedsChip)
         chipsRow.addArrangedSubview(tracksChip)
+        chipsRow.addArrangedSubview(channelsChip)
         chipsRow.translatesAutoresizingMaskIntoConstraints = false
         surfOverlay.addSubview(chipsRow)
 
@@ -1179,7 +1188,8 @@ final class LiveTVPlayerViewController: UIViewController {
         if !isLive, let d = player?.currentItem?.duration.seconds, d.isFinite, d > 0 {
             return d / Double(trackWidth)
         }
-        if let program = currentEPGProgram() ?? Self.clockBlockProgram(),
+        let rateRef = player?.currentItem.map { Date().addingTimeInterval(-stableBehindLive(item: $0)) } ?? Date()
+        if let program = currentEPGProgram() ?? Self.clockBlockProgram(at: rateRef),
            program.end > program.start {
             return program.end.timeIntervalSince(program.start) / Double(trackWidth)
         }
@@ -1227,9 +1237,9 @@ final class LiveTVPlayerViewController: UIViewController {
     /// The current half-hour block as an untitled program: broadcast TV
     /// aligns to :00/:30, so this is the honest no-guide approximation of
     /// "the show" — left edge 10:00, right edge 10:30.
-    private static func clockBlockProgram() -> LiveProgram? {
+    private static func clockBlockProgram(at reference: Date = Date()) -> LiveProgram? {
         let cal = Calendar.current
-        var comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: Date())
+        var comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: reference)
         comps.minute = (comps.minute ?? 0) >= 30 ? 30 : 0
         comps.second = 0
         guard let start = cal.date(from: comps) else { return nil }
@@ -1261,7 +1271,7 @@ final class LiveTVPlayerViewController: UIViewController {
         if isLive {
             let now = Date()
             let watching = watchingWallClock(item: item, range: range)
-            if let program = currentEPGProgram() ?? Self.clockBlockProgram(),
+            if let program = currentEPGProgram() ?? Self.clockBlockProgram(at: watching),
                currentStream.hasArchive {
                 minOffset = program.start.timeIntervalSince(watching)
             }
@@ -1407,9 +1417,17 @@ final class LiveTVPlayerViewController: UIViewController {
         stripVisible = withStrip
         focusAnchor.focusAllowed = false
         surfOverlay.isHidden = false
+        surfScroll.isHidden = !withStrip
+        // The strip and the transport bar are separate modes — stacking
+        // them was unreadable.
+        for element in [progressTrack, knob, liveWord, behindLabel,
+                        startTimeLabel, endTimeLabel, clockLabel, stateBadge] {
+            element.isHidden = withStrip
+        }
+        chipsRow.isHidden = withStrip
+        scrubberFocus.isHidden = withStrip
         setNeedsFocusUpdate()
         updateFocusIfNeeded()
-        surfScroll.isHidden = !withStrip
         if withStrip { buildSurfStrip() }
         refreshControlBar()
         barTimer?.invalidate()
@@ -1491,10 +1509,11 @@ final class LiveTVPlayerViewController: UIViewController {
             return
         }
         if let cached = currentProgram, cached.end <= Date() { currentProgram = nil }
-        // No guide data? Synthesize the current half-hour block — TV aligns
-        // to :00/:30, so "10:23 sits 77% across a 10:00-10:30 bar" holds
-        // without knowing the show's name.
-        let program = currentEPGProgram() ?? Self.clockBlockProgram()
+        // No guide data? Synthesize the half-hour block AROUND WHAT IS
+        // PLAYING — anchoring to "now" pinned the knob to an edge the
+        // moment a pause crossed a block boundary.
+        let watchingRef = Date().addingTimeInterval(-behindLive)
+        let program = currentEPGProgram() ?? Self.clockBlockProgram(at: watchingRef)
         if let program, program.end > program.start {
             // Track = the SHOW. Red tick = where live is in it; knob = you.
             let duration = program.end.timeIntervalSince(program.start)
