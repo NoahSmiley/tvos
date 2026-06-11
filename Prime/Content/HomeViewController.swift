@@ -9,6 +9,11 @@ final class HomeViewController: UIViewController {
     /// user sees. Populated from Continue Watching / Latest content as it loads.
     private let heroBanner = HeroBannerView()
     private let heroPlaceholder = UIView()
+    /// Same-frame scroll pin for the boot window: nothing is allowed to
+    /// move the page off the masthead until the USER moves focus into the
+    /// rows. Kills the launch down-then-up twitch at the physics level,
+    /// whatever its trigger (focus races, row insertion, anything).
+    private var bootScrollPin = true
     private var heroPlaceholderHeight: NSLayoutConstraint?
     /// De-dupes items fed into the hero and caps how many it cycles through.
     private var heroItems: [JellyfinItem] = []
@@ -143,6 +148,12 @@ final class HomeViewController: UIViewController {
     /// engine alone only scrolls enough to expose the focused element.
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
+        // User steering into the rows releases the boot pin — from here the
+        // scroll belongs to them.
+        if bootScrollPin, let next = context.nextFocusedView,
+           next.isDescendant(of: scrollView), !next.isDescendant(of: heroBanner) {
+            bootScrollPin = false
+        }
         if let next = context.nextFocusedView, next.isDescendant(of: heroBanner),
            scrollView.contentOffset.y > 0 {
             coordinator.addCoordinatedAnimations({
@@ -503,6 +514,10 @@ extension HomeViewController: UIScrollViewDelegate {
     /// (text leaves fast, backdrop lags and dims) so rows never slide over
     /// legible hero text.
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        if bootScrollPin, scrollView.contentOffset.y != 0 {
+            scrollView.contentOffset.y = 0
+            return
+        }
         heroBanner.applyScrollEffect(offset: scrollView.contentOffset.y)
     }
 }
