@@ -8,6 +8,8 @@ final class HomeViewController: UIViewController {
     /// Cinematic auto-cycling hero at the top of Home — the first thing the
     /// user sees. Populated from Continue Watching / Latest content as it loads.
     private let heroBanner = HeroBannerView()
+    private let heroPlaceholder = UIView()
+    private var heroPlaceholderHeight: NSLayoutConstraint?
     /// De-dupes items fed into the hero and caps how many it cycles through.
     private var heroItems: [JellyfinItem] = []
     private var heroSeenIds = Set<String>()
@@ -128,6 +130,11 @@ final class HomeViewController: UIViewController {
         // edge so the page reads as one continuous cinematic surface.
         guard view.bounds.height > 0 else { return }
         heroBanner.setHeight(view.bounds.height * 0.72)
+        if heroPlaceholderHeight == nil {
+            heroPlaceholderHeight = heroPlaceholder.heightAnchor.constraint(
+                equalToConstant: view.bounds.height * 0.72)
+            heroPlaceholderHeight?.isActive = true
+        }
     }
 
     /// Entering Home always lands on the hero (when populated) instead of
@@ -176,6 +183,25 @@ final class HomeViewController: UIViewController {
         heroBanner.delegate = self
         heroBanner.isHidden = true
         heroBanner.translatesAutoresizingMaskIntoConstraints = false
+
+        // The masthead's space exists from the first frame. Hiding the hero
+        // until data lands made rows render at the top and then get shoved
+        // down when the hero inserted above them — the "page loads at the
+        // bottom then jumps" effect. A shimmer placeholder of the same
+        // height swaps out in place instead.
+        heroPlaceholder.translatesAutoresizingMaskIntoConstraints = false
+        let shimmer = ShimmerView()
+        shimmer.translatesAutoresizingMaskIntoConstraints = false
+        heroPlaceholder.addSubview(shimmer)
+        NSLayoutConstraint.activate([
+            shimmer.topAnchor.constraint(equalTo: heroPlaceholder.topAnchor),
+            shimmer.leadingAnchor.constraint(equalTo: heroPlaceholder.leadingAnchor),
+            shimmer.trailingAnchor.constraint(equalTo: heroPlaceholder.trailingAnchor),
+            shimmer.bottomAnchor.constraint(equalTo: heroPlaceholder.bottomAnchor, constant: -140)
+        ])
+        contentStack.addArrangedSubview(heroPlaceholder)
+        contentStack.setCustomSpacing(-140, after: heroPlaceholder)
+
         contentStack.addArrangedSubview(heroBanner)
         // Pull the first row up *into* the hero's faded bottom so there's no
         // hard banner edge — the content surface is continuous.
@@ -381,6 +407,7 @@ final class HomeViewController: UIViewController {
             // the hero, and pin the top once more after any in-flight focus
             // scroll settles — unless the user has already moved into rows.
             scrollView.isUserInteractionEnabled = true
+            heroPlaceholder.isHidden = true
             scrollView.setContentOffset(.zero, animated: false)
             setNeedsFocusUpdate()
             updateFocusIfNeeded()

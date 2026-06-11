@@ -1,5 +1,6 @@
 import UIKit
 import AVKit
+import MediaPlayer
 
 /// Live TV player with channel surf overlay.
 ///
@@ -12,7 +13,7 @@ final class LiveTVPlayerViewController: UIViewController {
 
     private var player: AVPlayer?
     private let videoView = LiveVideoView()
-    private let spinner = UIActivityIndicatorView(style: .large)
+    private let spinner = PrimeSpinner()
 
     private var currentStream: XtreamStream
     private let channels: [XtreamStream] // all channels in current category
@@ -78,7 +79,6 @@ final class LiveTVPlayerViewController: UIViewController {
         videoView.playerLayer.videoGravity = .resizeAspect
         view.addSubview(videoView)
 
-        spinner.color = UIColor(white: 0.8, alpha: 1)
         spinner.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(spinner)
         NSLayoutConstraint.activate([
@@ -120,6 +120,8 @@ final class LiveTVPlayerViewController: UIViewController {
             player.pause()
             Perf.mark("live PAUSED")
             showPill("  ⏸ PAUSED  ", autoHide: false)
+            showSurf(withStrip: false)
+            surfTimer?.invalidate()   // bar stays up while paused
             return
         }
         let gap = pausedAtWallClock.map { Date().timeIntervalSince($0) } ?? 0
@@ -147,10 +149,34 @@ final class LiveTVPlayerViewController: UIViewController {
             player.play()
         }
         pausedAtWallClock = nil
+        refreshControlBar()
+        scheduleSurfHide()
+    }
+
+    /// Third route for the pause button: when tvOS decides the press is a
+    /// "media command" it goes through MediaRemote, not UIKit — registering
+    /// with MPRemoteCommandCenter catches that path too.
+    private var remoteTargets: [Any] = []
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        let center = MPRemoteCommandCenter.shared()
+        for command in [center.togglePlayPauseCommand, center.playCommand, center.pauseCommand] {
+            command.isEnabled = true
+            remoteTargets.append(command.addTarget { [weak self] _ in
+                Task { @MainActor in self?.playPausePressed() }
+                return .success
+            })
+        }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        let center = MPRemoteCommandCenter.shared()
+        for (command, target) in zip([center.togglePlayPauseCommand, center.playCommand, center.pauseCommand], remoteTargets) {
+            command.removeTarget(target)
+        }
+        remoteTargets.removeAll()
         surfTimer?.invalidate()
         epgTask?.cancel()
         statusObserver?.invalidate()
@@ -176,7 +202,7 @@ final class LiveTVPlayerViewController: UIViewController {
                 return
             }
             if press.type == .select, !isPanelVisible, !isSurfVisible {
-                showSurf()
+                showSurf(withStrip: false)
                 return
             }
         }
@@ -225,6 +251,7 @@ final class LiveTVPlayerViewController: UIViewController {
         spinner.startAnimating()
 
         // Update channel info on overlay
+        currentProgram = nil
         channelInfoLabel.text = cleanName(stream)
         nowPlayingInfoLabel.text = "Loading..."
 
@@ -252,6 +279,7 @@ final class LiveTVPlayerViewController: UIViewController {
     }
 
     private func applyNowPlaying(_ program: LiveProgram) {
+        currentProgram = program
         var text = program.title
         if let mins = program.minutesRemaining {
             text += " · \(mins)m left"
@@ -475,10 +503,31 @@ final class LiveTVPlayerViewController: UIViewController {
 
     // MARK: - Surf Overlay
 
+    // Control-bar additions: progress, clock, live/paused badge.
+    private let progressTrack = UIView()
+    private let progressFill = UIView()
+    private var progressWidth: NSLayoutConstraint?
+    private let clockLabel = UILabel()
+    private let stateBadge = UILabel()
+    private var barTimer: Timer?
+    private var currentProgram: LiveProgram?
+    /// True while the overlay includes the channel strip (swipe-up mode);
+    /// select shows the info bar alone.
+    private var stripVisible = false
+
     private func setupSurfOverlay() {
-        surfOverlay.backgroundColor = UIColor.black.withAlphaComponent(0.85)
         surfOverlay.alpha = 0
         surfOverlay.isHidden = true
+
+        // Bottom gradient instead of a hard black slab — reads as player
+        // chrome, not a menu.
+        let gradient = CAGradientLayer()
+        gradient.colors = [UIColor.clear.cgColor,
+                           UIColor.black.withAlphaComponent(0.72).cgColor,
+                           UIColor.black.withAlphaComponent(0.94).cgColor]
+        gradient.locations = [0, 0.45, 1]
+        gradient.frame = CGRect(x: 0, y: 0, width: 1920, height: 340)
+        surfOverlay.layer.insertSublayer(gradient, at: 0)
         surfOverlay.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(surfOverlay)
 
@@ -510,11 +559,55 @@ final class LiveTVPlayerViewController: UIViewController {
         surfStack.translatesAutoresizingMaskIntoConstraints = false
         surfScroll.addSubview(surfStack)
 
+        progressTrack.backgroundColor = UIColor(white: 1, alpha: 0.18)
+        progressTrack.layer.cornerRadius = 2
+        progressTrack.translatesAutoresizingMaskIntoConstraints = false
+        surfOverlay.addSubview(progressTrack)
+        progressFill.backgroundColor = AppTheme.accent
+        progressFill.layer.cornerRadius = 2
+        progressFill.translatesAutoresizingMaskIntoConstraints = false
+        progressTrack.addSubview(progressFill)
+
+        clockLabel.font = AppTheme.font(26, weight: .semibold)
+        clockLabel.textColor = .white
+        clockLabel.translatesAutoresizingMaskIntoConstraints = false
+        surfOverlay.addSubview(clockLabel)
+
+        stateBadge.font = AppTheme.font(17, weight: .bold)
+        stateBadge.textColor = .white
+        stateBadge.backgroundColor = AppTheme.liveRed
+        stateBadge.textAlignment = .center
+        stateBadge.layer.cornerRadius = 5
+        stateBadge.layer.masksToBounds = true
+        stateBadge.text = "  LIVE  "
+        stateBadge.translatesAutoresizingMaskIntoConstraints = false
+        surfOverlay.addSubview(stateBadge)
+
+        NSLayoutConstraint.activate([
+            progressTrack.leadingAnchor.constraint(equalTo: surfOverlay.leadingAnchor, constant: 60),
+            progressTrack.trailingAnchor.constraint(equalTo: surfOverlay.trailingAnchor, constant: -60),
+            progressTrack.bottomAnchor.constraint(equalTo: surfOverlay.bottomAnchor, constant: -36),
+            progressTrack.heightAnchor.constraint(equalToConstant: 4),
+
+            progressFill.leadingAnchor.constraint(equalTo: progressTrack.leadingAnchor),
+            progressFill.topAnchor.constraint(equalTo: progressTrack.topAnchor),
+            progressFill.bottomAnchor.constraint(equalTo: progressTrack.bottomAnchor),
+
+            clockLabel.trailingAnchor.constraint(equalTo: surfOverlay.trailingAnchor, constant: -60),
+            clockLabel.bottomAnchor.constraint(equalTo: progressTrack.topAnchor, constant: -18),
+
+            stateBadge.trailingAnchor.constraint(equalTo: clockLabel.leadingAnchor, constant: -16),
+            stateBadge.centerYAnchor.constraint(equalTo: clockLabel.centerYAnchor),
+            stateBadge.heightAnchor.constraint(equalToConstant: 30)
+        ])
+        progressWidth = progressFill.widthAnchor.constraint(equalToConstant: 0)
+        progressWidth?.isActive = true
+
         NSLayoutConstraint.activate([
             surfOverlay.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             surfOverlay.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             surfOverlay.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            surfOverlay.heightAnchor.constraint(equalToConstant: 220),
+            surfOverlay.heightAnchor.constraint(equalToConstant: 340),
 
             infoStack.topAnchor.constraint(equalTo: surfOverlay.topAnchor, constant: 20),
             infoStack.leadingAnchor.constraint(equalTo: surfOverlay.leadingAnchor, constant: 60),
@@ -580,7 +673,10 @@ final class LiveTVPlayerViewController: UIViewController {
 
     @objc private func handleSwipeUp() {
         if !isSurfVisible {
-            showSurf()
+            showSurf(withStrip: true)
+        } else if !stripVisible {
+            // Bar already up: swipe up expands into the channel strip.
+            showSurf(withStrip: true)
         } else {
             // Channel up
             let newIndex = currentChannelIndex - 1
@@ -598,18 +694,47 @@ final class LiveTVPlayerViewController: UIViewController {
         }
     }
 
-    private func showSurf() {
+    private func showSurf(withStrip: Bool = true) {
         isSurfVisible = true
+        stripVisible = withStrip
         surfOverlay.isHidden = false
-        buildSurfStrip()
+        surfScroll.isHidden = !withStrip
+        if withStrip { buildSurfStrip() }
+        refreshControlBar()
+        barTimer?.invalidate()
+        barTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            self?.refreshControlBar()
+        }
         UIView.animate(withDuration: 0.3) {
             self.surfOverlay.alpha = 1
         }
         scheduleSurfHide()
     }
 
+    /// Clock, live/paused badge, and program progress for the control bar.
+    private func refreshControlBar() {
+        let f = DateFormatter()
+        f.dateFormat = "h:mm a"
+        clockLabel.text = f.string(from: Date())
+
+        let paused = player?.timeControlStatus == .paused
+        stateBadge.text = paused ? "  ⏸ PAUSED  " : "  LIVE  "
+        stateBadge.backgroundColor = paused ? UIColor(white: 0.25, alpha: 1) : AppTheme.liveRed
+
+        if let program = currentProgram ?? EPGStore.shared.current(forStream: currentStream.streamId) {
+            let total = program.end.timeIntervalSince(program.start)
+            let done = Date().timeIntervalSince(program.start)
+            let fraction = total > 0 ? max(0, min(1, done / total)) : 0
+            progressTrack.isHidden = false
+            progressWidth?.constant = (1920 - 120) * fraction
+        } else {
+            progressTrack.isHidden = true
+        }
+    }
+
     private func hideSurf() {
         isSurfVisible = false
+        barTimer?.invalidate()
         surfTimer?.invalidate()
         UIView.animate(withDuration: 0.3, animations: {
             self.surfOverlay.alpha = 0
