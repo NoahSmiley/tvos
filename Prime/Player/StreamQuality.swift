@@ -210,12 +210,15 @@ enum VerifiedQualityStore {
 /// channel as separate 4K/FHD/HD/SD streams. Grouped by ChannelNames.base.
 struct ChannelFeed {
     let stream: XtreamStream
-    /// What the provider's name claims ("4K", "FHD 1080p", …).
+    /// What the provider's name claims ("4K", "FHD 1080p", …) — or the
+    /// affiliate's market ("WABC New York") for broadcast networks.
     let label: String
     /// Claimed rank from the name tag (lower is better).
     let rank: Int
     /// Decoder-confirmed truth, when this feed has ever been measured.
     let verified: VerifiedMeasurement?
+    /// Local-market affiliate of a broadcast network (ABC/NBC/CBS/FOX/CW).
+    var isAffiliate: Bool = false
 
     /// Measured rank when verified — claims from measured feeds are
     /// ignored. Unmeasured feeds keep their claimed rank (they get probed
@@ -225,6 +228,10 @@ struct ChannelFeed {
     /// The quality we're willing to put on screen: measured class when
     /// verified, otherwise explicitly "Reported".
     var displayLabel: String {
+        if isAffiliate {
+            if let verified { return "\(label) · \(verified.resolutionClass)" }
+            return label
+        }
         if let verified { return verified.resolutionClass }
         return "Reported \(label)"
     }
@@ -295,6 +302,32 @@ enum ChannelFeeds {
             feeds.append(ChannelFeed(stream: stream, label: label, rank: rank,
                                      verified: VerifiedQualityStore.lookup(streamId: stream.streamId)))
         }
+        // Broadcast networks: the local affiliates ARE the alternate feeds
+        // ("ABC" alone often maps to a single — sometimes broken — provider
+        // stream, while WABC/KGO/WLS all carry the network broadcast).
+        if Self.broadcastNetworks.contains(base) {
+            let net = base == "THE CW" ? "CW" : base
+            for s in catalog {
+                let b = ChannelNames.base(s.name).uppercased()
+                guard b != base,
+                      b.hasPrefix(net + " ") || b.hasPrefix(net + "-"),
+                      !ChannelLineup.isExcludedName(s.name) else { continue }
+                let p = countryPrefix(s.name)
+                guard p == homePrefix || Self.allowedPrefixes.contains(p) else { continue }
+                let rest = String(b.dropFirst(net.count + 1)).trimmingCharacters(in: .whitespaces)
+                // Real affiliates carry a W/K callsign ("WABC NEW YORK",
+                // "18 DOTHAN AL (WDHN)") — this is what keeps "ABC NEWS"
+                // and "FOX SPORTS 1" out.
+                guard rest.range(of: #"^[WK][A-Z]{2,4}\b"#, options: .regularExpression) != nil
+                   || rest.range(of: #"^\d{1,2} .*\([WK][A-Z]{2,4}\)"#, options: .regularExpression) != nil
+                else { continue }
+                feeds.append(ChannelFeed(
+                    stream: s, label: Self.affiliateLabel(rest), rank: 3,
+                    verified: VerifiedQualityStore.lookup(streamId: s.streamId),
+                    isAffiliate: true))
+            }
+        }
+
         var seen = Set<Int>()
         feeds = feeds.filter { seen.insert($0.stream.streamId).inserted }
         // Measured truth dominates: a feed verified at 1080p outranks one
@@ -311,9 +344,28 @@ enum ChannelFeeds {
                 if a.fps != b.fps { return a.fps > b.fps }
                 if a.deliveredMbps != b.deliveredMbps { return a.deliveredMbps > b.deliveredMbps }
             }
+            if $0.isAffiliate, $1.isAffiliate {
+                let aNY = $0.label.uppercased().contains("NEW YORK")
+                let bNY = $1.label.uppercased().contains("NEW YORK")
+                if aNY != bNY { return aNY }
+            }
             return $0.stream.name < $1.stream.name
         }
         return feeds
+    }
+
+    private static let broadcastNetworks: Set<String> = [
+        "ABC", "NBC", "CBS", "FOX", "CW", "THE CW", "PBS", "MYNETWORKTV"
+    ]
+
+    /// "WABC NEW YORK" → "WABC New York" (callsign stays uppercase).
+    private static func affiliateLabel(_ rest: String) -> String {
+        let words = rest.split(separator: " ").map(String.init)
+        guard let first = words.first else { return rest }
+        let tail = words.dropFirst().map { w -> String in
+            w.count <= 2 ? w : w.prefix(1).uppercased() + w.dropFirst().lowercased()
+        }
+        return ([first] + tail).joined(separator: " ")
     }
 }
 
@@ -689,23 +741,46 @@ final class QualityInfoViewController: UIViewController {
         }
         let m = measured
 
-        // VOD: exact pixel reconciliation against the file analysis.
+        // VOD: reconcile pixels AND bitrate against the file analysis.
+        // Resolution alone can't be trusted — a server re-encode at full 4K
+        // passes the pixel check while gutting the bitrate, and a low-grade
+        // source file is "4K" by pixels while looking nothing like it.
         if let claimed, let cw = claimed.width, let ch = claimed.height, cw > 0 {
             if serverVideoDirect == false {
                 return ("The server is re-encoding this stream (currently \(m.width) × \(m.height)). " +
                         "Original is \(cw) × \(ch).", amber)
             }
+            let sourceMbps = claimed.mbps ?? 0
             if m.width >= Int(Double(cw) * 0.98) {
+                // Full resolution arriving — now check the bits are too.
+                if sourceMbps > 1, m.deliveredMbps > 0.5,
+                   m.deliveredMbps < sourceMbps * 0.55 {
+                    return (String(format: "Full resolution, but only %.1f of the file's %.1f Mb/s is arriving — " +
+                            "the server is re-encoding at \(m.width) × \(m.height) (quality cap or LAN not detected).",
+                            m.deliveredMbps, sourceMbps), amber)
+                }
                 let codecMatches = claimed.videoCodec.flatMap { c in
                     m.videoCodec.map { $0.localizedCaseInsensitiveContains(c) || c.localizedCaseInsensitiveContains($0) }
                 } ?? false
+                var note: String
                 if serverVideoDirect == true {
-                    return ("Original quality — the source file's video bitstream is playing untouched " +
-                            "(\(m.width) × \(m.height), no re-encode; server-confirmed).", green)
+                    note = "Original quality — the file's video bitstream is playing untouched " +
+                           "(\(m.width) × \(m.height), no re-encode; server-confirmed)."
+                } else {
+                    note = "Original quality verified — \(m.width) × \(m.height), full source resolution"
+                    if codecMatches { note += ", same codec (bitstream copy)" }
+                    note += "."
                 }
-                var note = "Original quality verified — \(m.width) × \(m.height), full source resolution"
-                if codecMatches { note += ", same codec as the file (bitstream copy, no re-encode)" }
-                return (note + ".", green)
+                // Honesty about the ceiling: 4K pixels at a streaming-tier
+                // bitrate is a compressed encode, and no delivery path can
+                // add back what the encode threw away.
+                if m.width >= 3200, sourceMbps > 1, sourceMbps < 18 {
+                    note += String(format: " Note: the source file itself is a compressed 4K encode " +
+                                   "(%.1f Mb/s — disc-grade 4K runs 40+). The file is the quality ceiling here.",
+                                   sourceMbps)
+                    return (note, amber)
+                }
+                return (note, green)
             }
             return ("Reduced from source — playing \(m.width) × \(m.height), file is \(cw) × \(ch). " +
                     "The server is re-encoding (remote quality cap).", amber)
@@ -791,6 +866,7 @@ final class FeedsInfoViewController: UIViewController {
     var onPick: ((ChannelFeed) -> Void)?
     var onAuto: (() -> Void)?
 
+    private let scroll = UIScrollView()
     private let stack = UIStackView()
     private let emptyLabel = UILabel()
 
@@ -806,20 +882,29 @@ final class FeedsInfoViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
 
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(scroll)
+
         stack.axis = .vertical
         stack.spacing = 14
         stack.alignment = .leading
         stack.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(stack)
+        scroll.addSubview(stack)
 
         emptyLabel.text = "No alternate feeds found for this channel."
         emptyLabel.font = AppTheme.font(22)
         emptyLabel.textColor = UIColor(white: 0.5, alpha: 1)
 
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: view.topAnchor, constant: 24),
-            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 80),
-            stack.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -80)
+            scroll.topAnchor.constraint(equalTo: view.topAnchor, constant: 24),
+            scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 80),
+            scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -80),
+            scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -24),
+            stack.leadingAnchor.constraint(equalTo: scroll.frameLayoutGuide.leadingAnchor),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: scroll.frameLayoutGuide.trailingAnchor)
         ])
 
         rebuild()
@@ -841,7 +926,7 @@ final class FeedsInfoViewController: UIViewController {
         if feeds.count > 1 {
             stack.addArrangedSubview(makeAutoButton())
         }
-        for feed in feeds.prefix(6) {
+        for feed in feeds.prefix(14) {
             stack.addArrangedSubview(makeButton(feed))
         }
     }

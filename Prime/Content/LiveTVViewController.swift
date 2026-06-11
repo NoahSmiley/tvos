@@ -686,11 +686,14 @@ final class LiveTVViewController: UIViewController {
             ChannelFeedPreference.clear(forBase: base)
             self?.playStream(stream)
         })
-        for feed in feeds.prefix(6) {
+        for feed in feeds.prefix(10) {
             let mark = feed.stream.streamId == savedId ? "✓ " : ""
             // Only verified feeds state a quality as fact; the rest say so.
             var title: String
-            if let v = feed.verified {
+            if feed.isAffiliate {
+                title = "\(mark)\(feed.displayLabel)"
+                if feed.verified == nil { title += " — not yet verified" }
+            } else if let v = feed.verified {
                 title = "\(mark)\(v.resolutionClass) · verified \(v.width)×\(v.height)"
                 if feed.isMislabeled { title += " (labeled \(feed.label))" }
             } else {

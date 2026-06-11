@@ -88,11 +88,17 @@ final class JellyfinAPI {
         request.timeoutInterval = 1.5
         request.httpMethod = "GET"
 
-        do {
-            let (_, response) = try await session.data(for: request)
-            lanIsReachable = (response as? HTTPURLResponse)?.statusCode == 200
-        } catch {
-            lanIsReachable = false
+        // Two attempts: the Apple TV NIC wakes from power-save slowly, and a
+        // single missed 1.5s ping used to silently cap the entire session at
+        // remote quality.
+        lanIsReachable = false
+        for attempt in 0..<2 {
+            if attempt > 0 { try? await Task.sleep(nanoseconds: 400_000_000) }
+            if let (_, response) = try? await session.data(for: request),
+               (response as? HTTPURLResponse)?.statusCode == 200 {
+                lanIsReachable = true
+                break
+            }
         }
         lanProbedAt = Date()
         Log.info(.jellyfin, "LAN reachable: \(lanIsReachable)")
@@ -306,6 +312,7 @@ final class JellyfinAPI {
         let isLocal = lanIsReachable
         let quality = RemoteStreamQuality.current
         let bitrate = isLocal ? 200_000_000 : quality.maxBitrate
+        Log.info(.jellyfin, "stream path: \(isLocal ? "LAN remux" : "remote (\(quality.title))")")
 
         var components = URLComponents(url: base, resolvingAgainstBaseURL: false)
         components?.path = "/Videos/\(itemId)/master.m3u8"
