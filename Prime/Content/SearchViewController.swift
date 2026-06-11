@@ -37,6 +37,28 @@ final class SearchViewController: UIViewController {
         resultsController.onSelectChannel = { [weak self] stream in
             self?.playLive(stream)
         }
+        resultsController.onSelectRecording = { [weak self] rec in
+            guard let self else { return }
+            switch rec.state {
+            case .available, .recording:
+                guard let url = XtreamAPI.shared.timeshiftURL(
+                    streamId: rec.streamId, start: rec.start,
+                    durationMinutes: max(30, Int(rec.end.timeIntervalSince(rec.start) / 60) + 10)) else { return }
+                let player = LiveTVPlayerViewController(vod: .init(
+                    url: url, itemId: nil, title: rec.title,
+                    startPositionTicks: 0, item: nil, nextEpisode: nil, onPlayNext: nil))
+                (self.parent as? RootViewController)?.present(player, animated: true)
+            case .scheduled:
+                self.presentPrimeSheet(title: rec.title,
+                                       message: "Scheduled — airs \(XtreamAPI.epgDisplayFormatter.string(from: rec.start)).",
+                                       actions: [.init("Close", style: .muted)])
+            case .expired:
+                self.presentPrimeSheet(title: rec.title,
+                                       message: "This recording has left the channel's archive.",
+                                       actions: [.init("Remove", style: .destructive) { DVRStore.remove(rec) },
+                                                 .init("Close", style: .muted)])
+            }
+        }
         resultsController.onSelectProgram = { [weak self] stream, program in
             guard let self else { return }
             if !program.isPast, !program.isOnNow {
@@ -132,6 +154,7 @@ extension SearchViewController: UISearchResultsUpdating {
             resultsController.results = []
             resultsController.channels = []
             resultsController.programs = []
+            resultsController.recordings = []
             resultsController.collectionView.reloadData()
             return
         }
@@ -154,6 +177,9 @@ extension SearchViewController: UISearchResultsUpdating {
                 }.prefix(18)
             resultsController.channels = Array(channelHits)
             resultsController.programs = Array(programHits)
+            resultsController.recordings = DVRStore.all().filter {
+                $0.title.lowercased().contains(q) || $0.channelName.lowercased().contains(q)
+            }
             resultsController.collectionView.reloadData()
 
             do {

@@ -6,6 +6,8 @@ final class SearchResultsController: UIViewController, UICollectionViewDataSourc
     var results: [JellyfinItem] = []
     var channels: [XtreamStream] = []
     var programs: [(stream: XtreamStream, program: LiveProgram)] = []
+    var recordings: [DVRRecording] = []
+    var onSelectRecording: ((DVRRecording) -> Void)?
     var onSelect: ((JellyfinItem) -> Void)?
     var onSelectChannel: ((XtreamStream) -> Void)?
     var onSelectProgram: ((XtreamStream, LiveProgram) -> Void)?
@@ -44,13 +46,14 @@ final class SearchResultsController: UIViewController, UICollectionViewDataSourc
         ])
     }
 
-    func numberOfSections(in collectionView: UICollectionView) -> Int { 3 }
+    func numberOfSections(in collectionView: UICollectionView) -> Int { 4 }
 
     func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
         switch section {
         case 0: return results.count
         case 1: return channels.count
-        default: return programs.count
+        case 2: return programs.count
+        default: return recordings.count
         }
     }
 
@@ -61,15 +64,24 @@ final class SearchResultsController: UIViewController, UICollectionViewDataSourc
             return cell
         }
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "SearchChannelCell", for: indexPath) as! LiveTVChannelCell
-        if indexPath.section == 1 {
+        switch indexPath.section {
+        case 1:
             let stream = channels[indexPath.item]
             cell.configure(stream: stream, cleanName: ChannelNames.clean(stream.name),
                            fallbackIconURL: nil,
                            program: EPGStore.shared.current(forStream: stream.streamId))
-        } else {
+        case 2:
             let hit = programs[indexPath.item]
             cell.configure(stream: hit.stream, cleanName: ChannelNames.clean(hit.stream.name),
                            fallbackIconURL: nil, program: hit.program)
+        default:
+            let rec = recordings[indexPath.item]
+            let stub = XtreamStream(name: rec.channelName, streamId: rec.streamId,
+                                    streamIcon: rec.streamIcon, categoryId: nil,
+                                    epgChannelId: nil, tvArchive: 1, tvArchiveDuration: nil)
+            cell.configure(stream: stub, cleanName: rec.channelName, fallbackIconURL: nil,
+                           program: LiveProgram(title: "\(rec.title) · \(rec.stateLabel)",
+                                                desc: rec.desc, start: rec.start, end: rec.end))
         }
         return cell
     }
@@ -78,9 +90,10 @@ final class SearchResultsController: UIViewController, UICollectionViewDataSourc
         switch indexPath.section {
         case 0: onSelect?(results[indexPath.item])
         case 1: onSelectChannel?(channels[indexPath.item])
-        default:
+        case 2:
             let hit = programs[indexPath.item]
             onSelectProgram?(hit.stream, hit.program)
+        default: onSelectRecording?(recordings[indexPath.item])
         }
     }
 
@@ -93,7 +106,7 @@ final class SearchResultsController: UIViewController, UICollectionViewDataSourc
 
     func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout,
                         referenceSizeForHeaderInSection section: Int) -> CGSize {
-        let count = [results.count, channels.count, programs.count][section]
+        let count = [results.count, channels.count, programs.count, recordings.count][section]
         return count == 0 ? .zero : CGSize(width: collectionView.bounds.width, height: 56)
     }
 
@@ -101,7 +114,7 @@ final class SearchResultsController: UIViewController, UICollectionViewDataSourc
                         at indexPath: IndexPath) -> UICollectionReusableView {
         let header = collectionView.dequeueReusableSupplementaryView(
             ofKind: kind, withReuseIdentifier: "Header", for: indexPath) as! SearchSectionHeader
-        header.label.text = ["MOVIES & SHOWS", "LIVE CHANNELS", "LIVE PROGRAMS"][indexPath.section]
+        header.label.text = ["MOVIES & SHOWS", "LIVE CHANNELS", "LIVE PROGRAMS", "RECORDINGS"][indexPath.section]
         return header
     }
 
