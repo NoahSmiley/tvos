@@ -2,8 +2,17 @@ import UIKit
 import AVKit
 
 /// Live TV player with channel surf overlay.
-/// Swipe up/down to browse channels, select to switch.
-final class LiveTVPlayerViewController: AVPlayerViewController {
+///
+/// Deliberately NOT an AVPlayerViewController: the system player routes
+/// play/pause through MediaRemote straight to its own transport — which
+/// refuses to pause strictly-live streams — and no UIKit layer (presses,
+/// gestures, even the window) ever sees the button. Owning the player
+/// means the press arrives here like any other, and pause is simply ours.
+final class LiveTVPlayerViewController: UIViewController {
+
+    private var player: AVPlayer?
+    private let videoView = LiveVideoView()
+    private let spinner = UIActivityIndicatorView(style: .large)
 
     private var currentStream: XtreamStream
     private let channels: [XtreamStream] // all channels in current category
@@ -63,6 +72,20 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        view.backgroundColor = .black
+        videoView.frame = view.bounds
+        videoView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        videoView.playerLayer.videoGravity = .resizeAspect
+        view.addSubview(videoView)
+
+        spinner.color = UIColor(white: 0.8, alpha: 1)
+        spinner.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(spinner)
+        NSLayoutConstraint.activate([
+            spinner.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            spinner.centerYAnchor.constraint(equalTo: view.centerYAnchor)
+        ])
+
         setupSurfOverlay()
         setupQualityPanels()
         loadStream(currentStream)
@@ -142,9 +165,20 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
     /// AVPlayer buffers the HLS window, so pause/resume works for as long as
     /// the provider's live window allows.
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        for press in presses where press.type == .menu {
-            dismiss(animated: true)
-            return
+        for press in presses {
+            if press.type == .menu {
+                if isPanelVisible { hidePanel() }
+                else { dismiss(animated: true) }
+                return
+            }
+            if press.type == .playPause {
+                playPausePressed()
+                return
+            }
+            if press.type == .select, !isPanelVisible, !isSurfVisible {
+                showSurf()
+                return
+            }
         }
         super.pressesBegan(presses, with: event)
     }
@@ -167,16 +201,12 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
         statusObserver = playerItem.observe(\.status, options: [.new]) { [weak self] item, _ in
             // KVO callbacks arrive on an arbitrary thread; AVPlayer control
             // belongs on main (matches PlayerViewController's observer).
-            if item.status == .readyToPlay {
-                Task { @MainActor in self?.player?.play() }
+            let status = item.status
+            Task { @MainActor in
+                if status == .readyToPlay { self?.player?.play() }
+                if status != .unknown { self?.spinner.stopAnimating() }
             }
         }
-
-        // Set title metadata
-        let titleItem = AVMutableMetadataItem()
-        titleItem.identifier = .commonIdentifierTitle
-        titleItem.value = cleanName(stream) as NSString
-        playerItem.externalMetadata = [titleItem]
 
         // Re-verify every tune: claim comes from the channel's name tag,
         // truth comes from the decoder a few seconds later.
@@ -191,6 +221,8 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
         } else {
             player?.replaceCurrentItem(with: playerItem)
         }
+        videoView.playerLayer.player = player
+        spinner.startAnimating()
 
         // Update channel info on overlay
         channelInfoLabel.text = cleanName(stream)
@@ -257,7 +289,7 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
         }
         qualityPanel = quality
         feedsPanel = feeds
-        customInfoViewControllers = [quality, feeds]
+        setupInfoPanel(quality: quality, feeds: feeds)
 
         qualityMonitor.onUpdate = { [weak self] measured in
             self?.qualityPanel?.apply(measured)
@@ -274,13 +306,103 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
         verifyPill.textAlignment = .center
         verifyPill.alpha = 0
         verifyPill.translatesAutoresizingMaskIntoConstraints = false
-        let host: UIView = contentOverlayView ?? view
-        host.addSubview(verifyPill)
+        view.addSubview(verifyPill)
         NSLayoutConstraint.activate([
-            verifyPill.topAnchor.constraint(equalTo: host.safeAreaLayoutGuide.topAnchor, constant: 24),
-            verifyPill.trailingAnchor.constraint(equalTo: host.safeAreaLayoutGuide.trailingAnchor, constant: -40),
+            verifyPill.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 24),
+            verifyPill.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -40),
             verifyPill.heightAnchor.constraint(equalToConstant: 52)
         ])
+    }
+
+    // MARK: - Info panel (Quality / Feeds)
+
+    private let panelContainer = UIVisualEffectView(effect: UIBlurEffect(style: .dark))
+    private let panelContent = UIView()
+    private let qualityTab = FocusableButton()
+    private let feedsTab = FocusableButton()
+    private var isPanelVisible = false
+
+    private func setupInfoPanel(quality: QualityInfoViewController, feeds: FeedsInfoViewController) {
+        panelContainer.translatesAutoresizingMaskIntoConstraints = false
+        panelContainer.alpha = 0
+        panelContainer.isHidden = true
+        view.addSubview(panelContainer)
+        NSLayoutConstraint.activate([
+            panelContainer.topAnchor.constraint(equalTo: view.topAnchor),
+            panelContainer.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            panelContainer.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            panelContainer.heightAnchor.constraint(equalToConstant: 600)
+        ])
+
+        qualityTab.style(title: "Quality", icon: "checkmark.seal", isPrimary: false)
+        feedsTab.style(title: "Feeds", icon: "antenna.radiowaves.left.and.right", isPrimary: false)
+        qualityTab.addTarget(self, action: #selector(showQualityTab), for: .primaryActionTriggered)
+        feedsTab.addTarget(self, action: #selector(showFeedsTab), for: .primaryActionTriggered)
+        let tabs = UIStackView(arrangedSubviews: [qualityTab, feedsTab])
+        tabs.axis = .horizontal
+        tabs.spacing = 16
+        tabs.translatesAutoresizingMaskIntoConstraints = false
+        panelContainer.contentView.addSubview(tabs)
+
+        panelContent.translatesAutoresizingMaskIntoConstraints = false
+        panelContainer.contentView.addSubview(panelContent)
+
+        NSLayoutConstraint.activate([
+            tabs.topAnchor.constraint(equalTo: panelContainer.contentView.topAnchor, constant: 36),
+            tabs.leadingAnchor.constraint(equalTo: panelContainer.contentView.leadingAnchor, constant: 80),
+
+            panelContent.topAnchor.constraint(equalTo: tabs.bottomAnchor, constant: 12),
+            panelContent.leadingAnchor.constraint(equalTo: panelContainer.contentView.leadingAnchor),
+            panelContent.trailingAnchor.constraint(equalTo: panelContainer.contentView.trailingAnchor),
+            panelContent.bottomAnchor.constraint(equalTo: panelContainer.contentView.bottomAnchor)
+        ])
+
+        for child in [quality, feeds] as [UIViewController] {
+            addChild(child)
+            child.view.translatesAutoresizingMaskIntoConstraints = false
+            panelContent.addSubview(child.view)
+            NSLayoutConstraint.activate([
+                child.view.topAnchor.constraint(equalTo: panelContent.topAnchor),
+                child.view.leadingAnchor.constraint(equalTo: panelContent.leadingAnchor),
+                child.view.trailingAnchor.constraint(equalTo: panelContent.trailingAnchor),
+                child.view.bottomAnchor.constraint(equalTo: panelContent.bottomAnchor)
+            ])
+            child.didMove(toParent: self)
+        }
+        feeds.view.isHidden = true
+    }
+
+    @objc private func showQualityTab() {
+        qualityPanel?.view.isHidden = false
+        feedsPanel?.view.isHidden = true
+    }
+
+    @objc private func showFeedsTab() {
+        qualityPanel?.view.isHidden = true
+        feedsPanel?.view.isHidden = false
+    }
+
+    private func showPanel() {
+        guard !isPanelVisible else { return }
+        isPanelVisible = true
+        hideSurf()
+        panelContainer.isHidden = false
+        UIView.animate(withDuration: 0.3) { self.panelContainer.alpha = 1 }
+        setNeedsFocusUpdate()
+        updateFocusIfNeeded()
+    }
+
+    private func hidePanel() {
+        guard isPanelVisible else { return }
+        isPanelVisible = false
+        UIView.animate(withDuration: 0.3, animations: { self.panelContainer.alpha = 0 }) { _ in
+            if !self.isPanelVisible { self.panelContainer.isHidden = true }
+        }
+        setNeedsFocusUpdate()
+    }
+
+    override var preferredFocusEnvironments: [UIFocusEnvironment] {
+        isPanelVisible ? [qualityTab] : super.preferredFocusEnvironments
     }
 
     /// First confirmed measurement per tune: write the decoder's truth to
@@ -356,6 +478,7 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
     private func setupSurfOverlay() {
         surfOverlay.backgroundColor = UIColor.black.withAlphaComponent(0.85)
         surfOverlay.alpha = 0
+        surfOverlay.isHidden = true
         surfOverlay.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(surfOverlay)
 
@@ -470,11 +593,14 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
     @objc private func handleSwipeDown() {
         if isSurfVisible {
             hideSurf()
+        } else if !isPanelVisible {
+            showPanel()
         }
     }
 
     private func showSurf() {
         isSurfVisible = true
+        surfOverlay.isHidden = false
         buildSurfStrip()
         UIView.animate(withDuration: 0.3) {
             self.surfOverlay.alpha = 1
@@ -485,8 +611,11 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
     private func hideSurf() {
         isSurfVisible = false
         surfTimer?.invalidate()
-        UIView.animate(withDuration: 0.3) {
+        UIView.animate(withDuration: 0.3, animations: {
             self.surfOverlay.alpha = 0
+        }) { _ in
+            // Alpha-zero views still take focus on a plain VC; hide for real.
+            if !self.isSurfVisible { self.surfOverlay.isHidden = true }
         }
     }
 
@@ -500,3 +629,10 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
 
 // MARK: - Surf Channel Card
 
+
+
+/// Plain video surface backed by AVPlayerLayer.
+private final class LiveVideoView: UIView {
+    override static var layerClass: AnyClass { AVPlayerLayer.self }
+    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+}

@@ -86,6 +86,14 @@ final class HomeViewController: UIViewController {
 
     private func setupScrollView() {
         scrollView.contentInsetAdjustmentBehavior = .never
+        // Locked until the hero exists: during boot the focus engine would
+        // land on the first row card and visibly drag the viewport down
+        // before the masthead arrives. Unlocked on hero reveal (6s safety
+        // valve for empty libraries).
+        scrollView.isUserInteractionEnabled = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+            self?.scrollView.isUserInteractionEnabled = true
+        }
         scrollView.showsVerticalScrollIndicator = false
         scrollView.showsHorizontalScrollIndicator = false
         scrollView.delegate = self
@@ -369,9 +377,10 @@ final class HomeViewController: UIViewController {
         if firstReveal {
             // Boot race: rows that landed first pulled focus (and the
             // scroll) down-page before the hero existed. Reclaim the
-            // masthead: reset the offset, hand focus to the hero, and pin
-            // the top once more after any in-flight focus scroll settles —
-            // unless the user has already moved into the rows.
+            // masthead: unlock the content, reset the offset, hand focus to
+            // the hero, and pin the top once more after any in-flight focus
+            // scroll settles — unless the user has already moved into rows.
+            scrollView.isUserInteractionEnabled = true
             scrollView.setContentOffset(.zero, animated: false)
             setNeedsFocusUpdate()
             updateFocusIfNeeded()
