@@ -620,7 +620,10 @@ final class LiveTVViewController: UIViewController {
         let feeds = ChannelFeeds.variants(of: stream, in: XtreamAPI.shared.cachedCatalog())
         if feeds.count > 1 {
             let savedId = ChannelFeedPreference.saved(forBase: ChannelNames.base(stream.name))
-            let current = feeds.first(where: { $0.stream.streamId == savedId })?.label ?? "Auto"
+            let current = feeds.first(where: { $0.stream.streamId == savedId })
+                .map { $0.isVerified ? "\($0.displayLabel) ✓" : $0.displayLabel }
+                ?? feeds.first.map { $0.isVerified ? "Auto · \($0.displayLabel) ✓" : "Auto" }
+                ?? "Auto"
             sheet.addAction(UIAlertAction(title: "Quality — \(current)", style: .default) { [weak self] _ in
                 self?.presentFeedMenu(for: stream, feeds: feeds, savedId: savedId)
             })
@@ -646,7 +649,15 @@ final class LiveTVViewController: UIViewController {
         })
         for feed in feeds.prefix(6) {
             let mark = feed.stream.streamId == savedId ? "✓ " : ""
-            sheet.addAction(UIAlertAction(title: "\(mark)\(feed.label) — \(feed.stream.name)", style: .default) { [weak self] _ in
+            // Only verified feeds state a quality as fact; the rest say so.
+            var title: String
+            if let v = feed.verified {
+                title = "\(mark)\(v.resolutionClass) · verified \(v.width)×\(v.height)"
+                if feed.isMislabeled { title += " (labeled \(feed.label))" }
+            } else {
+                title = "\(mark)Reported \(feed.label) — not yet verified"
+            }
+            sheet.addAction(UIAlertAction(title: "\(title) — \(feed.stream.name)", style: .default) { [weak self] _ in
                 ChannelFeedPreference.set(streamId: feed.stream.streamId, forBase: base)
                 self?.playStream(stream)
             })

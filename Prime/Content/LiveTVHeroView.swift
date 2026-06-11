@@ -74,6 +74,10 @@ final class LiveTVHeroView: UIView {
     /// NOT kill this — it keeps playing until a NEW channel's stream is
     /// actually ready, then swaps seamlessly.
     private var previewingStreamId = -1
+    /// Browsing verifies for free: the billboard preview is a real decode
+    /// of the channel's stream, so its measurements go into the same
+    /// ledger tunes use.
+    private let previewMonitor = StreamQualityMonitor()
     private var pendingPlayer: AVPlayer?
     private var pendingObserver: NSKeyValueObservation?
     private var previewTask: Task<Void, Never>?
@@ -470,6 +474,10 @@ final class LiveTVHeroView: UIView {
                         }
                     }
                     self.scheduleStillCapture(streamId: streamId, item: observed, output: output)
+                    self.previewMonitor.onUpdate = { m in
+                        VerifiedQualityStore.record(streamId: streamId, m)
+                    }
+                    self.previewMonitor.attach(to: observed)
                 case .failed:
                     Log.error(.liveTV, "Preview failed stream=\(streamId): \(errorText ?? "unknown")")
                     self.pendingPlayer = nil
@@ -528,6 +536,7 @@ final class LiveTVHeroView: UIView {
     }
 
     private func stopPlayerOnly() {
+        previewMonitor.detach()
         captureTask?.cancel()
         captureTask = nil
         videoOutput = nil

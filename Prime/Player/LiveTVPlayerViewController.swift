@@ -38,6 +38,12 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
     private let verifyPill = UILabel()
     private var pillTimer: Timer?
     private var pillVerifiedStreamId = -1
+    /// Auto-picked tunes may self-correct: when the decoder proves the feed
+    /// worse than its label and a better-ranked feed exists, advance to it
+    /// (bounded per channel so two liars can't ping-pong forever). Explicit
+    /// user picks are never overridden.
+    private var wasAutoPicked = true
+    private var autoAdvancesLeft = 2
 
     init(stream: XtreamStream, channels: [XtreamStream], cleanName: @escaping (XtreamStream) -> String) {
         self.currentStream = stream
@@ -181,11 +187,14 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
             guard let self else { return }
             ChannelFeedPreference.set(streamId: feed.stream.streamId,
                                       forBase: ChannelNames.base(self.currentStream.name))
+            self.wasAutoPicked = false
             self.loadStream(feed.stream)
         }
         feeds.onAuto = { [weak self] in
             guard let self else { return }
             ChannelFeedPreference.clear(forBase: ChannelNames.base(self.currentStream.name))
+            self.wasAutoPicked = true
+            self.autoAdvancesLeft = 2
             let best = ChannelFeedPreference.resolve(self.currentStream,
                                                      catalog: XtreamAPI.shared.cachedCatalog())
             if best.streamId != self.currentStream.streamId {
@@ -200,7 +209,7 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
 
         qualityMonitor.onUpdate = { [weak self] measured in
             self?.qualityPanel?.apply(measured)
-            self?.maybeShowVerifyPill(measured)
+            self?.handleMeasurement(measured)
         }
 
         verifyPill.font = AppTheme.font(20, weight: .semibold)
@@ -222,19 +231,39 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
         ])
     }
 
-    /// First verified measurement after a tune: flash the real numbers
-    /// ("● 1080p · 7.4 Mb/s · VERIFIED") top-right, then get out of the way.
-    private func maybeShowVerifyPill(_ measured: MeasuredQuality) {
-        guard measured.hasVideo,
-              pillVerifiedStreamId != currentStream.streamId,
-              let cls = measured.resolutionClass else { return }
+    /// First confirmed measurement per tune: write the decoder's truth to
+    /// the ledger, then either flash the verified numbers or — when an
+    /// auto-picked feed proves worse than its label and a better-ranked
+    /// feed exists — demote it and advance automatically.
+    private func handleMeasurement(_ measured: MeasuredQuality) {
+        guard measured.hasVideo, let cls = measured.resolutionClass else { return }
+        VerifiedQualityStore.record(streamId: currentStream.streamId, measured)
+        guard pillVerifiedStreamId != currentStream.streamId else { return }
         pillVerifiedStreamId = currentStream.streamId
+        refreshFeedsPanel()
+
+        let claimedRank = Double(ChannelFeeds.qualityTag(for: currentStream.name).1)
+        if wasAutoPicked, autoAdvancesLeft > 0, measured.feedRank > claimedRank + 0.1 {
+            let feeds = ChannelFeeds.variants(of: currentStream,
+                                              in: XtreamAPI.shared.cachedCatalog())
+            if let better = feeds.first(where: {
+                $0.stream.streamId != currentStream.streamId && $0.effectiveRank < measured.feedRank
+            }) {
+                autoAdvancesLeft -= 1
+                showPill("  ● Labeled \(ChannelFeeds.qualityTag(for: currentStream.name).0), measured \(cls) — switching to \(better.displayLabel)  ")
+                loadStream(better.stream)
+                return
+            }
+        }
 
         var text = "  ● \(cls)"
         if measured.deliveredMbps > 0 { text += String(format: " · %.1f Mb/s", measured.deliveredMbps) }
         text += " · VERIFIED  "
-        verifyPill.text = text
+        showPill(text)
+    }
 
+    private func showPill(_ text: String) {
+        verifyPill.text = text
         pillTimer?.invalidate()
         UIView.animate(withDuration: 0.35) { self.verifyPill.alpha = 1 }
         pillTimer = Timer.scheduledTimer(withTimeInterval: 4, repeats: false) { [weak self] _ in
@@ -349,6 +378,8 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
         lastChannelIndex = currentChannelIndex
         currentChannelIndex = index
         // Surf zaps resolve to the best feed too — same rule as page tunes.
+        wasAutoPicked = true
+        autoAdvancesLeft = 2
         let stream = ChannelFeedPreference.resolve(channels[index],
                                                    catalog: XtreamAPI.shared.cachedCatalog())
         loadStream(stream)

@@ -37,6 +37,16 @@ struct MeasuredQuality: Equatable {
         return "SD"
     }
 
+    /// Rank on ChannelFeeds' claimed-rank scale (lower is better), so a
+    /// live measurement can be compared against name-tag claims directly.
+    var feedRank: Double {
+        if width >= 3200 || height >= 1800 { return 0 }
+        if width >= 2400 || height >= 1320 { return 0.5 }
+        if width >= 1860 || height >= 1000 { return 1 }
+        if width >= 1260 || height >= 690 { return 2 }
+        return 4
+    }
+
     var channelLabel: String? {
         switch audioChannels {
         case 0: return nil
@@ -106,14 +116,119 @@ struct ClaimedQuality {
     }
 }
 
+// MARK: - Verification ledger
+
+/// A decoder-confirmed measurement of one provider feed, persisted across
+/// launches. THE rule of the quality system: a feed's rank and label come
+/// from here once it has ever been measured — provider claims only matter
+/// for feeds we haven't seen yet.
+struct VerifiedMeasurement: Codable {
+    let width: Int
+    let height: Int
+    let fps: Double
+    let videoCodec: String?
+    let dynamicRange: String?
+    let deliveredMbps: Double
+    let at: Date
+
+    var resolutionClass: String {
+        if width >= 3200 || height >= 1800 { return "4K" }
+        if width >= 2400 || height >= 1320 { return "1440p" }
+        if width >= 1860 || height >= 1000 { return "1080p" }
+        if width >= 1260 || height >= 690 { return "720p" }
+        return "SD"
+    }
+
+    /// Same scale as ChannelFeeds' claimed ranks (lower is better) so
+    /// measured and claimed feeds sort on one axis.
+    var rank: Double {
+        if width >= 3200 || height >= 1800 { return 0 }
+        if width >= 2400 || height >= 1320 { return 0.5 }
+        if width >= 1860 || height >= 1000 { return 1 }
+        if width >= 1260 || height >= 690 { return 2 }
+        return 4
+    }
+}
+
+enum VerifiedQualityStore {
+
+    private static let defaultsKey = "live.verifiedQuality"
+    private static let lock = NSLock()
+    private static var cache: [String: VerifiedMeasurement]?
+
+    private static func all() -> [String: VerifiedMeasurement] {
+        if let cache { return cache }
+        guard let data = UserDefaults.standard.data(forKey: defaultsKey),
+              let decoded = try? JSONDecoder().decode([String: VerifiedMeasurement].self, from: data) else {
+            cache = [:]
+            return [:]
+        }
+        cache = decoded
+        return decoded
+    }
+
+    static func lookup(streamId: Int) -> VerifiedMeasurement? {
+        lock.lock(); defer { lock.unlock() }
+        return all()[String(streamId)]
+    }
+
+    /// Records the decoder's word. Every playback path feeds this — tunes,
+    /// feed switches, and the billboard preview while browsing — so the
+    /// ledger fills in during normal use.
+    static func record(streamId: Int, _ m: MeasuredQuality) {
+        guard m.hasVideo else { return }
+        lock.lock(); defer { lock.unlock() }
+        var map = all()
+        let key = String(streamId)
+        // Don't thrash UserDefaults on every 2s sample: rewrite only when
+        // the shape of the measurement changes or the old one is a day old.
+        if let existing = map[key], existing.width == m.width, existing.height == m.height,
+           existing.videoCodec != nil || m.videoCodec == nil,
+           existing.fps > 0 || m.fps <= 0,
+           Date().timeIntervalSince(existing.at) < 86_400 { return }
+        map[key] = VerifiedMeasurement(
+            width: m.width, height: m.height, fps: m.fps,
+            videoCodec: m.videoCodec, dynamicRange: m.dynamicRange,
+            deliveredMbps: m.deliveredMbps, at: Date())
+        cache = map
+        if let data = try? JSONEncoder().encode(map) {
+            UserDefaults.standard.set(data, forKey: defaultsKey)
+        }
+    }
+}
+
 // MARK: - Live channel feeds
 
 /// Quality variants of one live channel — most providers carry the same
 /// channel as separate 4K/FHD/HD/SD streams. Grouped by ChannelNames.base.
 struct ChannelFeed {
     let stream: XtreamStream
+    /// What the provider's name claims ("4K", "FHD 1080p", …).
     let label: String
+    /// Claimed rank from the name tag (lower is better).
     let rank: Int
+    /// Decoder-confirmed truth, when this feed has ever been measured.
+    let verified: VerifiedMeasurement?
+
+    /// Measured rank when verified — claims from measured feeds are
+    /// ignored. Unmeasured feeds keep their claimed rank (they get probed
+    /// once, measured, and fall into place).
+    var effectiveRank: Double { verified?.rank ?? Double(rank) }
+
+    /// The quality we're willing to put on screen: measured class when
+    /// verified, otherwise explicitly "Reported".
+    var displayLabel: String {
+        if let verified { return verified.resolutionClass }
+        return "Reported \(label)"
+    }
+
+    var isVerified: Bool { verified != nil }
+
+    /// True when the decoder caught the provider lying about this feed.
+    var isMislabeled: Bool {
+        guard let verified else { return false }
+        return verified.rank > Double(rank) + 0.1
+    }
 }
 
 enum ChannelFeeds {
@@ -165,15 +280,25 @@ enum ChannelFeeds {
             }
             .map { s -> ChannelFeed in
                 let (label, rank) = qualityTag(for: s.name)
-                return ChannelFeed(stream: s, label: label, rank: rank)
+                return ChannelFeed(stream: s, label: label, rank: rank,
+                                   verified: VerifiedQualityStore.lookup(streamId: s.streamId))
             }
         if !feeds.contains(where: { $0.stream.streamId == stream.streamId }) {
             let (label, rank) = qualityTag(for: stream.name)
-            feeds.append(ChannelFeed(stream: stream, label: label, rank: rank))
+            feeds.append(ChannelFeed(stream: stream, label: label, rank: rank,
+                                     verified: VerifiedQualityStore.lookup(streamId: stream.streamId)))
         }
         var seen = Set<Int>()
         feeds = feeds.filter { seen.insert($0.stream.streamId).inserted }
-        feeds.sort { ($0.rank, $0.stream.name) < ($1.rank, $1.stream.name) }
+        // Measured truth dominates: a feed verified at 1080p outranks one
+        // verified at 720p regardless of names; an unmeasured "4K" claim
+        // still sorts high so it gets probed (and demoted if it lied), and
+        // on equal rank the verified feed wins.
+        feeds.sort {
+            if $0.effectiveRank != $1.effectiveRank { return $0.effectiveRank < $1.effectiveRank }
+            if $0.isVerified != $1.isVerified { return $0.isVerified }
+            return $0.stream.name < $1.stream.name
+        }
         return feeds
     }
 }
@@ -722,10 +847,32 @@ final class FeedsInfoViewController: UIViewController {
         let isCurrent = feed.stream.streamId == currentStreamId
         var config = UIButton.Configuration.plain()
 
-        let text = NSMutableAttributedString(string: feed.label, attributes: [
+        let green = UIColor(red: 0.22, green: 0.82, blue: 0.46, alpha: 1)
+        let amber = UIColor(red: 0.98, green: 0.72, blue: 0.18, alpha: 1)
+        let text = NSMutableAttributedString(string: feed.displayLabel, attributes: [
             .font: AppTheme.font(24, weight: .semibold),
-            .foregroundColor: UIColor.white
+            .foregroundColor: feed.isVerified ? UIColor.white : UIColor(white: 0.75, alpha: 1)
         ])
+        if let v = feed.verified {
+            text.append(NSAttributedString(string: "  ✓ VERIFIED \(v.width)×\(v.height)", attributes: [
+                .font: AppTheme.font(15, weight: .bold),
+                .foregroundColor: green,
+                .kern: 1.1
+            ]))
+            if feed.isMislabeled {
+                text.append(NSAttributedString(string: "  LABELED \(feed.label.uppercased())", attributes: [
+                    .font: AppTheme.font(15, weight: .bold),
+                    .foregroundColor: amber,
+                    .kern: 1.1
+                ]))
+            }
+        } else {
+            text.append(NSAttributedString(string: "  NOT YET VERIFIED", attributes: [
+                .font: AppTheme.font(15, weight: .bold),
+                .foregroundColor: UIColor(white: 0.45, alpha: 1),
+                .kern: 1.1
+            ]))
+        }
         text.append(NSAttributedString(string: "   \(feed.stream.name)", attributes: [
             .font: AppTheme.font(19),
             .foregroundColor: UIColor(white: 0.5, alpha: 1)
