@@ -237,6 +237,18 @@ final class LiveTVViewController: UIViewController {
             guard let self, let stream = self.resolveStream(streamId) else { return }
             self.playTimeshift(stream, program: program)
         }
+        // Idle harvest targets: on-screen cards without fresh flipbooks,
+        // shelf order (My Channels first).
+        hero.harvestCandidates = { [weak self] in
+            guard let self else { return [] }
+            var ids: [Int] = []
+            let rows = [self.favoritesRow, self.recentsRow].compactMap { $0 } + self.sectionRows
+            for row in rows where !row.isHidden {
+                ids.append(contentsOf: row.visibleStreamIds())
+            }
+            var seen = Set<Int>()
+            return ids.filter { seen.insert($0).inserted && ChannelStills.frames(for: $0).count < 6 }
+        }
         contentStack.addArrangedSubview(hero)
         contentStack.setCustomSpacing(40, after: headerRow)
         contentStack.setCustomSpacing(48, after: hero)

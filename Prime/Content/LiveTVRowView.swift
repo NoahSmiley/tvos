@@ -109,6 +109,13 @@ final class LiveTVRowView: UIView {
         collectionView.cellForItem(at: IndexPath(item: 0, section: 0))
     }
 
+    /// Stream ids of the cards currently on screen (harvest candidates).
+    func visibleStreamIds() -> [Int] {
+        collectionView.visibleCells
+            .compactMap { ($0 as? LiveTVChannelCell)?.streamId }
+            .filter { $0 != -1 }
+    }
+
     /// A new live still landed for `streamId` — fade it onto the visible
     /// cell (recycled cells pick it up from the cache at configure time).
     func refreshStill(for streamId: Int) {
