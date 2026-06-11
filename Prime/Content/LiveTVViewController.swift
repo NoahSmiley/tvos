@@ -772,85 +772,70 @@ final class LiveTVViewController: UIViewController {
             return
         }
         let cleanName = ChannelNames.clean(stream.name)
-        let sheet = UIAlertController(title: cleanName, message: nil, preferredStyle: .actionSheet)
-
-        sheet.addAction(UIAlertAction(title: "Watch Live", style: .default) { [weak self] _ in
-            self?.playStream(stream)
-        })
+        var actions: [PrimeActionSheet.Action] = []
+        actions.append(.init("Watch Live") { [weak self] in self?.playStream(stream) })
 
         if stream.hasArchive, let program = EPGStore.shared.current(forStream: stream.streamId) {
-            sheet.addAction(UIAlertAction(title: "Start Over — \(program.title)", style: .default) { [weak self] _ in
+            actions.append(.init("Start Over — \(program.title)") { [weak self] in
                 self?.playTimeshift(stream, program: program)
             })
             let recorded = DVRStore.isRecorded(streamId: stream.streamId, start: program.start)
-            sheet.addAction(UIAlertAction(
-                title: recorded ? "Recorded — \(program.title)" : "Record — \(program.title)",
-                style: .default
-            ) { _ in
+            actions.append(.init(recorded ? "Recorded — \(program.title)" : "Record — \(program.title)") {
                 if !recorded { DVRStore.add(stream: stream, program: program) }
             })
         }
 
         let isFavorite = LiveFavorites.isFavorite(stream.streamId)
-        sheet.addAction(UIAlertAction(
-            title: isFavorite ? "Remove from My Channels" : "Add to My Channels",
-            style: .default
-        ) { _ in
+        actions.append(.init(isFavorite ? "Remove from My Channels" : "Add to My Channels") {
             LiveFavorites.toggle(stream)
         })
 
-        // Quality selector — only when the provider actually carries more
-        // than one feed of this channel.
         let feeds = ChannelFeeds.variants(of: stream, in: XtreamAPI.shared.cachedCatalog())
         if feeds.count > 1 {
             let savedId = ChannelFeedPreference.saved(forBase: stream.name)
             let current = feeds.first(where: { $0.stream.streamId == savedId })
-                .map { $0.isVerified ? "\($0.displayLabel) ✓" : $0.displayLabel }
-                ?? feeds.first.map { $0.isVerified ? "Auto · \($0.displayLabel) ✓" : "Auto" }
+                .map { $0.isVerified ? "\($0.displayLabel)" : $0.displayLabel }
+                ?? feeds.first.map { $0.isVerified ? "Auto · \($0.displayLabel)" : "Auto" }
                 ?? "Auto"
-            sheet.addAction(UIAlertAction(title: "Quality — \(current)", style: .default) { [weak self] _ in
+            actions.append(.init("Quality — \(current)") { [weak self] in
                 self?.presentFeedMenu(for: stream, feeds: feeds, savedId: savedId)
             })
         }
-
-        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        present(sheet, animated: true)
+        actions.append(.init("Cancel", style: .muted))
+        presentPrimeSheet(title: cleanName, actions: actions)
     }
 
     /// Feed picker: Auto re-enables best-available, a specific feed is
     /// remembered for this channel and tunes immediately.
     private func presentFeedMenu(for stream: XtreamStream, feeds: [ChannelFeed], savedId: Int?) {
         let base = stream.name
-        let sheet = UIAlertController(
-            title: "\(ChannelNames.clean(stream.name)) — Quality",
-            message: "Your pick is remembered for this channel.",
-            preferredStyle: .actionSheet)
-
-        let autoMark = savedId == nil ? "✓ " : ""
-        sheet.addAction(UIAlertAction(title: "\(autoMark)Auto — best available", style: .default) { [weak self] _ in
+        var actions: [PrimeActionSheet.Action] = []
+        let autoMark = savedId == nil ? "Auto — best available (on)" : "Auto — best available"
+        actions.append(.init(autoMark) { [weak self] in
             ChannelFeedPreference.clear(forBase: base)
             self?.playStream(stream)
         })
         for feed in feeds.prefix(10) {
-            let mark = feed.stream.streamId == savedId ? "✓ " : ""
-            // Only verified feeds state a quality as fact; the rest say so.
+            let mark = feed.stream.streamId == savedId ? " (your pick)" : ""
             var title: String
             if feed.isAffiliate {
-                title = "\(mark)\(feed.displayLabel)"
+                title = feed.displayLabel
                 if feed.verified == nil { title += " — not yet verified" }
             } else if let v = feed.verified {
-                title = "\(mark)\(v.resolutionClass) · verified \(v.width)×\(v.height)"
+                title = "\(v.resolutionClass) · verified \(v.width)×\(v.height)"
                 if feed.isMislabeled { title += " (labeled \(feed.label))" }
             } else {
-                title = "\(mark)Reported \(feed.label) — not yet verified"
+                title = "Reported \(feed.label) — not yet verified"
             }
-            sheet.addAction(UIAlertAction(title: "\(title) — \(feed.stream.name)", style: .default) { [weak self] _ in
+            actions.append(.init("\(title) — \(feed.stream.name)\(mark)") { [weak self] in
                 ChannelFeedPreference.set(streamId: feed.stream.streamId, forBase: base)
                 self?.playStream(stream)
             })
         }
-        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        present(sheet, animated: true)
+        actions.append(.init("Cancel", style: .muted))
+        presentPrimeSheet(title: "\(ChannelNames.clean(stream.name)) — Quality",
+                          message: "Your pick is remembered for this channel.",
+                          actions: actions)
     }
 
     /// Catch-up playback: a bounded, seekable stream from the program start.
@@ -1138,40 +1123,32 @@ final class LiveTVViewController: UIViewController {
         case .available, .recording:
             playTimeshift(stub, program: program)
         case .scheduled:
-            let alert = UIAlertController(
+            presentPrimeSheet(
                 title: rec.title,
                 message: "Scheduled — airs \(XtreamAPI.epgDisplayFormatter.string(from: rec.start)). It becomes watchable the moment it starts.",
-                preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "Remove Recording", style: .destructive) { _ in
-                DVRStore.remove(rec)
-            })
-            alert.addAction(UIAlertAction(title: "OK", style: .cancel))
-            present(alert, animated: true)
+                actions: [
+                    .init("Remove Recording", style: .destructive) { DVRStore.remove(rec) },
+                    .init("Close", style: .muted)
+                ])
         case .expired:
-            let alert = UIAlertController(
+            presentPrimeSheet(
                 title: rec.title,
                 message: "This aired more than \(rec.archiveDays) days ago and has left the channel's archive.",
-                preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "Remove", style: .destructive) { _ in
-                DVRStore.remove(rec)
-            })
-            alert.addAction(UIAlertAction(title: "Keep", style: .cancel))
-            present(alert, animated: true)
+                actions: [
+                    .init("Remove", style: .destructive) { DVRStore.remove(rec) },
+                    .init("Keep", style: .muted)
+                ])
         }
     }
 
     private func presentRecordingMenu(_ rec: DVRRecording) {
-        let sheet = UIAlertController(title: rec.title, message: nil, preferredStyle: .actionSheet)
+        var actions: [PrimeActionSheet.Action] = []
         if rec.state == .available || rec.state == .recording {
-            sheet.addAction(UIAlertAction(title: "Play", style: .default) { [weak self] _ in
-                self?.openRecording(rec)
-            })
+            actions.append(.init("Play") { [weak self] in self?.openRecording(rec) })
         }
-        sheet.addAction(UIAlertAction(title: "Delete Recording", style: .destructive) { _ in
-            DVRStore.remove(rec)
-        })
-        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        present(sheet, animated: true)
+        actions.append(.init("Delete Recording", style: .destructive) { DVRStore.remove(rec) })
+        actions.append(.init("Cancel", style: .muted))
+        presentPrimeSheet(title: rec.title, actions: actions)
     }
 
     /// Live Events shelf: searchable by raw name and parsed title, hidden

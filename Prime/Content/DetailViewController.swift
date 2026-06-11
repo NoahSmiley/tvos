@@ -896,18 +896,16 @@ final class DetailViewController: UIViewController {
     /// every resume position.
     @objc private func moreTapped() {
         let isSeries = item.type == "Series"
-        let sheet = UIAlertController(title: item.name, message: nil, preferredStyle: .actionSheet)
-        sheet.addAction(UIAlertAction(title: isSeries ? "Mark All Watched" : "Mark as Watched",
-                                      style: .default) { [weak self] _ in
-            self?.setPlayedAndRefresh(true)
-        })
-        sheet.addAction(UIAlertAction(
-            title: isSeries ? "Reset Series Progress" : "Clear Progress (Mark Unwatched)",
-            style: .destructive) { [weak self] _ in
-            self?.setPlayedAndRefresh(false)
-        })
-        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        present(sheet, animated: true)
+        presentPrimeSheet(title: item.name, actions: [
+            .init(isSeries ? "Mark All Watched" : "Mark as Watched") { [weak self] in
+                self?.setPlayedAndRefresh(true)
+            },
+            .init(isSeries ? "Reset Series Progress" : "Clear Progress (Mark Unwatched)",
+                  style: .destructive) { [weak self] in
+                self?.setPlayedAndRefresh(false)
+            },
+            .init("Cancel", style: .muted)
+        ])
     }
 
     private func setPlayedAndRefresh(_ played: Bool) {

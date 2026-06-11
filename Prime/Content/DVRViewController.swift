@@ -118,6 +118,21 @@ final class DVRViewController: UIViewController {
             .font: AppTheme.font(20),
             .foregroundColor: UIColor(white: 0.5, alpha: 1)
         ]))
+        // Focused = white pill, so every color flips dark for contrast.
+        let focusedText = NSMutableAttributedString(string: "\(rec.stateLabel)   ", attributes: [
+            .font: AppTheme.font(15, weight: .bold),
+            .foregroundColor: stateColor,
+            .kern: 1.2
+        ])
+        focusedText.append(NSAttributedString(string: rec.title, attributes: [
+            .font: AppTheme.font(26, weight: .semibold),
+            .foregroundColor: UIColor.black
+        ]))
+        focusedText.append(NSAttributedString(string: "   \(rec.channelName) · \(f.string(from: rec.start))", attributes: [
+            .font: AppTheme.font(20),
+            .foregroundColor: UIColor(white: 0.35, alpha: 1)
+        ]))
+
         config.attributedTitle = AttributedString(text)
         config.background.backgroundColor = UIColor(white: 0.07, alpha: 1)
         config.background.cornerRadius = 14
@@ -127,8 +142,8 @@ final class DVRViewController: UIViewController {
         button.contentHorizontalAlignment = .left
         button.configurationUpdateHandler = { btn in
             guard var c = btn.configuration else { return }
-            c.background.backgroundColor = btn.isFocused ? UIColor(white: 0.16, alpha: 1)
-                                                         : UIColor(white: 0.07, alpha: 1)
+            c.attributedTitle = AttributedString(btn.isFocused ? focusedText : text)
+            c.background.backgroundColor = btn.isFocused ? .white : UIColor(white: 0.07, alpha: 1)
             btn.configuration = c
             btn.transform = btn.isFocused ? CGAffineTransform(scaleX: 1.02, y: 1.02) : .identity
         }
@@ -139,18 +154,16 @@ final class DVRViewController: UIViewController {
     }
 
     private func rowSelected(_ rec: DVRRecording) {
-        let sheet = UIAlertController(title: rec.title, message: nil, preferredStyle: .actionSheet)
+        var actions: [PrimeActionSheet.Action] = []
         if rec.state == .available || rec.state == .recording {
-            sheet.addAction(UIAlertAction(title: rec.state == .recording ? "Watch from Start" : "Play",
-                                          style: .default) { [weak self] _ in
-                guard let self else { return }
-                self.onPlay(rec)
+            actions.append(.init(rec.state == .recording ? "Watch from Start" : "Play") { [weak self] in
+                self?.onPlay(rec)
             })
         }
-        sheet.addAction(UIAlertAction(title: "Delete Recording", style: .destructive) { _ in
-            DVRStore.remove(rec)
-        })
-        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        present(sheet, animated: true)
+        actions.append(.init("Delete Recording", style: .destructive) { DVRStore.remove(rec) })
+        actions.append(.init("Cancel", style: .muted))
+        presentPrimeSheet(title: rec.title,
+                          message: "\(rec.channelName) · \(rec.stateLabel)",
+                          actions: actions)
     }
 }

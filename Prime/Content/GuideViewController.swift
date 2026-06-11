@@ -483,23 +483,20 @@ final class GuideViewController: UIViewController {
             // Future (or past without archive): show details.
             let f = XtreamAPI.epgDisplayFormatter
             let when = "\(f.string(from: program.start)) – \(f.string(from: program.end))"
-            let alert = UIAlertController(title: program.title,
-                                          message: [when, program.desc].compactMap { $0 }.joined(separator: "\n\n"),
-                                          preferredStyle: .actionSheet)
-            alert.addAction(UIAlertAction(title: "Watch Channel Live", style: .default) { [weak self] _ in
+            var actions: [PrimeActionSheet.Action] = []
+            actions.append(.init("Watch Channel Live") { [weak self] in
                 self?.onPlayLive(stream)
             })
             if !program.isPast, stream.hasArchive {
                 let recorded = DVRStore.isRecorded(streamId: stream.streamId, start: program.start)
-                alert.addAction(UIAlertAction(
-                    title: recorded ? "Recorded" : "Record",
-                    style: .default
-                ) { _ in
+                actions.append(.init(recorded ? "Recorded" : "Record") {
                     if !recorded { DVRStore.add(stream: stream, program: program) }
                 })
             }
-            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-            present(alert, animated: true)
+            actions.append(.init("Cancel", style: .muted))
+            presentPrimeSheet(title: program.title,
+                              message: [when, program.desc].compactMap { $0 }.joined(separator: "\n\n"),
+                              actions: actions)
         }
     }
 }

@@ -42,21 +42,19 @@ final class SearchViewController: UIViewController {
             if !program.isPast, !program.isOnNow {
                 // Future: offer to record it.
                 let f = XtreamAPI.epgDisplayFormatter
-                let alert = UIAlertController(
-                    title: program.title,
-                    message: "Airs \(f.string(from: program.start)) on \(ChannelNames.clean(stream.name))",
-                    preferredStyle: .actionSheet)
+                var actions: [PrimeActionSheet.Action] = []
                 if stream.hasArchive {
                     let recorded = DVRStore.isRecorded(streamId: stream.streamId, start: program.start)
-                    alert.addAction(UIAlertAction(title: recorded ? "Recorded" : "Record", style: .default) { _ in
+                    actions.append(.init(recorded ? "Recorded" : "Record") {
                         if !recorded { DVRStore.add(stream: stream, program: program) }
                     })
                 }
-                alert.addAction(UIAlertAction(title: "Watch Channel Live", style: .default) { [weak self] _ in
-                    self?.playLive(stream)
-                })
-                alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-                self.present(alert, animated: true)
+                actions.append(.init("Watch Channel Live") { [weak self] in self?.playLive(stream) })
+                actions.append(.init("Cancel", style: .muted))
+                self.presentPrimeSheet(
+                    title: program.title,
+                    message: "Airs \(f.string(from: program.start)) on \(ChannelNames.clean(stream.name))",
+                    actions: actions)
                 return
             }
             if program.isOnNow {

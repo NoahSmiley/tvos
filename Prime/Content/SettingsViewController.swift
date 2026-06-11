@@ -241,22 +241,17 @@ final class SettingsViewController: UIViewController {
     }
 
     @objc private func soundTapped() {
-        let alert = UIAlertController(
-            title: "Navigation Sound",
-            message: "Played on every focus move.",
-            preferredStyle: .actionSheet
-        )
-        for sound in NavSound.allCases {
+        var actions: [PrimeActionSheet.Action] = NavSound.allCases.map { sound in
             let isCurrent = sound == NavSound.current
-            let title = isCurrent ? "✓ \(sound.title) — \(sound.subtitle)" : "\(sound.title) — \(sound.subtitle)"
-            alert.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
+            let title = isCurrent ? "\(sound.title) — \(sound.subtitle) (current)" : "\(sound.title) — \(sound.subtitle)"
+            return .init(title) { [weak self] in
                 sound.save()
                 self?.soundButton?.configuration?.title = "  Navigation Sound: \(sound.title)"
                 self?.preview(sound)
-            })
+            }
         }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        present(alert, animated: true)
+        actions.append(.init("Cancel", style: .muted))
+        presentPrimeSheet(title: "Navigation Sound", message: "Played on every focus move.", actions: actions)
     }
 
     /// Audition the pick immediately — through the same path navigation uses,
@@ -266,39 +261,31 @@ final class SettingsViewController: UIViewController {
     }
 
     @objc private func qualityTapped() {
-        let alert = UIAlertController(title: "Remote Streaming Quality", message: "Local network always streams at full 4K quality. This setting controls quality when streaming outside your home.", preferredStyle: .actionSheet)
-
-        for quality in RemoteStreamQuality.allCases {
+        var actions: [PrimeActionSheet.Action] = RemoteStreamQuality.allCases.map { quality in
             let isCurrent = quality == RemoteStreamQuality.current
-            let title = isCurrent ? "\(quality.title)  ✓" : quality.title
-            alert.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
+            return .init(isCurrent ? "\(quality.title) (current)" : quality.title) { [weak self] in
                 quality.save()
                 self?.buildRows()
-            })
+            }
         }
-
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        present(alert, animated: true)
+        actions.append(.init("Cancel", style: .muted))
+        presentPrimeSheet(title: "Remote Streaming Quality",
+                          message: "Local network always streams at full 4K quality. This setting controls quality when streaming outside your home.",
+                          actions: actions)
     }
 
     @objc private func themeTapped() {
-        let alert = UIAlertController(
-            title: "Background Color",
-            message: "Pick a shade. The change applies right away across the app.",
-            preferredStyle: .actionSheet
-        )
-
-        for theme in BackgroundTheme.allCases {
+        var actions: [PrimeActionSheet.Action] = BackgroundTheme.allCases.map { theme in
             let isCurrent = theme == BackgroundTheme.current
-            let title = isCurrent ? "\(theme.title)  ✓" : "\(theme.title)  \(theme.hex)"
-            alert.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
+            return .init(isCurrent ? "\(theme.title) (current)" : "\(theme.title)  \(theme.hex)") { [weak self] in
                 theme.save()
                 self?.buildRows()
-            })
+            }
         }
-
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        present(alert, animated: true)
+        actions.append(.init("Cancel", style: .muted))
+        presentPrimeSheet(title: "Background Color",
+                          message: "Pick a shade. The change applies right away across the app.",
+                          actions: actions)
     }
 
     @objc private func reconnectTapped() {

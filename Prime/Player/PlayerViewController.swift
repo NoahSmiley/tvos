@@ -445,10 +445,8 @@ final class PlayerViewController: AVPlayerViewController {
     // MARK: - Error
 
     private func showError(_ message: String) {
-        let alert = UIAlertController(title: "Playback Error", message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "OK", style: .default) { [weak self] _ in
-            self?.dismiss(animated: true)
-        })
-        present(alert, animated: true)
+        presentPrimeSheet(title: "Playback Error", message: message, actions: [
+            .init("Close", style: .muted) { [weak self] in self?.dismiss(animated: true) }
+        ])
     }
 }

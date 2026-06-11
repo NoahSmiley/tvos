@@ -974,6 +974,16 @@ final class FeedsInfoViewController: UIViewController {
                 .kern: 1.2
             ]))
         }
+        let focusedText = NSMutableAttributedString(attributedString: text)
+        focusedText.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: focusedText.length)) { value, range, _ in
+            if let color = value as? UIColor {
+                let white = color.cgColor.components?.first ?? 1
+                if white > 0.5, color.cgColor.alpha > 0.6 {
+                    focusedText.addAttribute(.foregroundColor, value: UIColor.black, range: range)
+                }
+            }
+        }
+
         config.attributedTitle = AttributedString(text)
         config.background.backgroundColor = UIColor(white: 0.09, alpha: 1)
         config.background.cornerRadius = 12
@@ -982,8 +992,8 @@ final class FeedsInfoViewController: UIViewController {
         let button = UIButton(configuration: config)
         button.configurationUpdateHandler = { btn in
             guard var c = btn.configuration else { return }
-            c.background.backgroundColor = btn.isFocused ? UIColor(white: 0.2, alpha: 1)
-                                                         : UIColor(white: 0.09, alpha: 1)
+            c.attributedTitle = AttributedString(btn.isFocused ? focusedText : text)
+            c.background.backgroundColor = btn.isFocused ? .white : UIColor(white: 0.09, alpha: 1)
             btn.configuration = c
         }
         button.addAction(UIAction { [weak self] _ in self?.onAuto?() }, for: .primaryActionTriggered)
@@ -1031,6 +1041,21 @@ final class FeedsInfoViewController: UIViewController {
                 .kern: 1.2
             ]))
         }
+        // Focused twin with dark text — the white focus pill was rendering
+        // white-on-white.
+        let focusedText = NSMutableAttributedString(attributedString: text)
+        focusedText.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: focusedText.length)) { value, range, _ in
+            if let color = value as? UIColor, color == .white || color.cgColor.alpha > 0.6,
+               color != AppTheme.liveRed {
+                let white = color.cgColor.components?.first ?? 1
+                if white > 0.5 {
+                    focusedText.addAttribute(.foregroundColor, value: UIColor.black, range: range)
+                } else {
+                    focusedText.addAttribute(.foregroundColor, value: UIColor(white: 0.35, alpha: 1), range: range)
+                }
+            }
+        }
+
         config.attributedTitle = AttributedString(text)
         config.background.backgroundColor = UIColor(white: 0.09, alpha: 1)
         config.background.cornerRadius = 12
@@ -1039,8 +1064,8 @@ final class FeedsInfoViewController: UIViewController {
         let button = UIButton(configuration: config)
         button.configurationUpdateHandler = { btn in
             guard var c = btn.configuration else { return }
-            c.background.backgroundColor = btn.isFocused ? UIColor(white: 0.2, alpha: 1)
-                                                         : UIColor(white: 0.09, alpha: 1)
+            c.attributedTitle = AttributedString(btn.isFocused ? focusedText : text)
+            c.background.backgroundColor = btn.isFocused ? .white : UIColor(white: 0.09, alpha: 1)
             btn.configuration = c
         }
         button.addAction(UIAction { [weak self] _ in

@@ -1846,6 +1846,12 @@ final class MediaTracksViewController: UIViewController {
                 .kern: 1.2
             ]))
         }
+        let focusedText = NSMutableAttributedString(attributedString: text)
+        focusedText.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: focusedText.length)) { value, range, _ in
+            if let color = value as? UIColor, (color.cgColor.components?.first ?? 1) > 0.5 {
+                focusedText.addAttribute(.foregroundColor, value: UIColor.black, range: range)
+            }
+        }
         config.attributedTitle = AttributedString(text)
         config.background.backgroundColor = UIColor(white: 0.09, alpha: 1)
         config.background.cornerRadius = 10
@@ -1853,8 +1859,8 @@ final class MediaTracksViewController: UIViewController {
         let button = UIButton(configuration: config)
         button.configurationUpdateHandler = { btn in
             guard var c = btn.configuration else { return }
-            c.background.backgroundColor = btn.isFocused ? UIColor(white: 0.2, alpha: 1)
-                                                         : UIColor(white: 0.09, alpha: 1)
+            c.attributedTitle = AttributedString(btn.isFocused ? focusedText : text)
+            c.background.backgroundColor = btn.isFocused ? .white : UIColor(white: 0.09, alpha: 1)
             btn.configuration = c
         }
         button.addAction(UIAction { _ in action() }, for: .primaryActionTriggered)
