@@ -282,40 +282,50 @@ final class LiveTVPlayerViewController: UIViewController {
                 playPausePressed()
                 return
             }
-            if press.type == .select, !isPanelVisible, !chipsFocused {
-                if isSurfVisible, !stripVisible {
-                    if abs(pendingScrub) > 2 { commitScrub() }
-                    else { playPausePressed() }
-                } else if !isSurfVisible {
-                    showSurf(withStrip: false)
-                }
+            if press.type == .select, !isSurfVisible, !isPanelVisible {
+                showSurf(withStrip: false)
+                return
+            }
+            if press.type == .select, scrubberFocused {
+                if abs(pendingScrub) > 2 { commitScrub() }
+                else { playPausePressed() }
                 return
             }
             if press.type == .leftArrow || press.type == .rightArrow,
-               isSurfVisible, !stripVisible, !chipsFocused {
+               isSurfVisible, !stripVisible, scrubberFocused {
                 arrowPressed(direction: press.type == .rightArrow ? 1 : -1)
                 return
             }
-            // DOWN: summon the bar, then hand focus to the chip row.
-            if press.type == .downArrow, !isPanelVisible, !stripVisible {
-                if !isSurfVisible { showSurf(withStrip: false) }
-                if !chipsFocused {
-                    wantChipsFocus = true
-                    setNeedsFocusUpdate()
-                    updateFocusIfNeeded()
-                }
+            // DOWN with no bar summons it; DOWN from the scrubber routes
+            // focus into the chip row (the geometric search won't).
+            if press.type == .downArrow, !isPanelVisible, !stripVisible, !isSurfVisible {
+                showSurf(withStrip: false)
+                return
+            }
+            if press.type == .downArrow, scrubberFocused {
+                wantChipsFocus = true
+                setNeedsFocusUpdate()
+                updateFocusIfNeeded()
                 surfTimer?.invalidate()
                 scheduleSurfHide()
                 return
             }
-            // UP from the chips returns to the playback surface.
+            // UP from the chips returns to the scrubber.
             if press.type == .upArrow, chipsFocused {
                 wantChipsFocus = false
+                if isPanelVisible { hidePanel() }
                 setNeedsFocusUpdate()
                 updateFocusIfNeeded()
                 return
             }
-            if press.type == .upArrow, !isPanelVisible, isLive, !stripVisible {
+            // UP from the scrubber dismisses the bar (or opens the channel
+            // strip on live when nothing else is up).
+            if press.type == .upArrow, scrubberFocused, !isPanelVisible {
+                if isLive { hideSurf(); showSurf(withStrip: true) }
+                else { hideSurf() }
+                return
+            }
+            if press.type == .upArrow, !isPanelVisible, isLive, !stripVisible, !isSurfVisible {
                 showSurf(withStrip: true)
                 return
             }
@@ -634,34 +644,20 @@ final class LiveTVPlayerViewController: UIViewController {
         panelContainer.alpha = 0
         panelContainer.isHidden = true
         view.addSubview(panelContainer)
+        // Bottom sheet riding above the control bar — selecting a chip
+        // expands its content in place, no trip to the top of the screen.
         NSLayoutConstraint.activate([
-            panelContainer.topAnchor.constraint(equalTo: view.topAnchor),
+            panelContainer.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -190),
             panelContainer.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             panelContainer.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            panelContainer.heightAnchor.constraint(equalToConstant: 600)
+            panelContainer.heightAnchor.constraint(equalToConstant: 470)
         ])
-
-        qualityTab.style(title: "Quality", icon: "checkmark.seal", isPrimary: false)
-        feedsTab.style(title: "Feeds", icon: "antenna.radiowaves.left.and.right", isPrimary: false)
-        tracksTab.style(title: "Audio & Subtitles", icon: "captions.bubble", isPrimary: false)
-        qualityTab.addTarget(self, action: #selector(showQualityTab), for: .primaryActionTriggered)
-        feedsTab.addTarget(self, action: #selector(showFeedsTab), for: .primaryActionTriggered)
-        tracksTab.addTarget(self, action: #selector(showTracksTab), for: .primaryActionTriggered)
-        feedsTab.isHidden = !isLive
-        let tabs = UIStackView(arrangedSubviews: [qualityTab, feedsTab, tracksTab])
-        tabs.axis = .horizontal
-        tabs.spacing = 16
-        tabs.translatesAutoresizingMaskIntoConstraints = false
-        panelContainer.contentView.addSubview(tabs)
 
         panelContent.translatesAutoresizingMaskIntoConstraints = false
         panelContainer.contentView.addSubview(panelContent)
 
         NSLayoutConstraint.activate([
-            tabs.topAnchor.constraint(equalTo: panelContainer.contentView.topAnchor, constant: 36),
-            tabs.leadingAnchor.constraint(equalTo: panelContainer.contentView.leadingAnchor, constant: 80),
-
-            panelContent.topAnchor.constraint(equalTo: tabs.bottomAnchor, constant: 12),
+            panelContent.topAnchor.constraint(equalTo: panelContainer.contentView.topAnchor, constant: 24),
             panelContent.leadingAnchor.constraint(equalTo: panelContainer.contentView.leadingAnchor),
             panelContent.trailingAnchor.constraint(equalTo: panelContainer.contentView.trailingAnchor),
             panelContent.bottomAnchor.constraint(equalTo: panelContainer.contentView.bottomAnchor)
@@ -683,16 +679,22 @@ final class LiveTVPlayerViewController: UIViewController {
         tracksPanel.view.isHidden = true
     }
 
-    @objc private func qualityChipTapped() { openPanel(focusing: qualityTab); showQualityTab() }
-    @objc private func feedsChipTapped() { openPanel(focusing: feedsTab); showFeedsTab() }
-    @objc private func tracksChipTapped() { openPanel(focusing: tracksTab); showTracksTab() }
+    /// Chips toggle their own sheet: same chip closes, another switches.
+    private var visiblePanelChip: FocusableButton?
 
-    private var panelPreferredTab: FocusableButton?
+    @objc private func qualityChipTapped() { toggleChipPanel(qualityChip) { self.showQualityTab() } }
+    @objc private func feedsChipTapped() { toggleChipPanel(feedsChip) { self.showFeedsTab() } }
+    @objc private func tracksChipTapped() { toggleChipPanel(tracksChip) { self.showTracksTab() } }
 
-    private func openPanel(focusing tab: FocusableButton) {
-        wantChipsFocus = false
-        panelPreferredTab = tab
+    private func toggleChipPanel(_ chip: FocusableButton, _ select: () -> Void) {
+        if isPanelVisible, visiblePanelChip === chip {
+            hidePanel()
+            return
+        }
+        visiblePanelChip = chip
+        select()
         showPanel()
+        surfTimer?.invalidate()
     }
 
     @objc private func showQualityTab() {
@@ -718,30 +720,46 @@ final class LiveTVPlayerViewController: UIViewController {
         guard !isPanelVisible else { return }
         isPanelVisible = true
         tracksPanel.reload(player: player)
-        hideSurf()
+        surfTimer?.invalidate()
         panelContainer.isHidden = false
         UIView.animate(withDuration: 0.3) { self.panelContainer.alpha = 1 }
-        setNeedsFocusUpdate()
-        updateFocusIfNeeded()
     }
 
     private func hidePanel() {
         guard isPanelVisible else { return }
         isPanelVisible = false
-        panelPreferredTab = nil
+        visiblePanelChip = nil
         UIView.animate(withDuration: 0.3, animations: { self.panelContainer.alpha = 0 }) { _ in
             if !self.isPanelVisible { self.panelContainer.isHidden = true }
         }
-        setNeedsFocusUpdate()
+        scheduleSurfHide()
     }
 
     override var preferredFocusEnvironments: [UIFocusEnvironment] {
         if let card = upNextCard, card.superview != nil { return [card] }
         if !skipIntroButton.isHidden { return [skipIntroButton] }
-        if isPanelVisible { return [panelPreferredTab ?? qualityTab] }
-        if wantChipsFocus, isSurfVisible { return [qualityChip] }
         if isSurfVisible, stripVisible { return [surfStack] }
+        if isSurfVisible, wantChipsFocus { return [qualityChip] }
+        if isSurfVisible { return [scrubberFocus] }
         return [focusAnchor]
+    }
+
+    override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
+        super.didUpdateFocus(in: context, with: coordinator)
+        currentFocusView = context.nextFocusedView
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["PRIME_BAR_TRACE"] == "1" {
+            let from = context.previouslyFocusedView.map { String(describing: type(of: $0)) } ?? "nil"
+            let to = context.nextFocusedView.map { String(describing: type(of: $0)) } ?? "nil"
+            Perf.mark("focus \(from) -> \(to)")
+        }
+        #endif
+        // Knob visibility tracks scrubber focus; chip browsing holds the bar.
+        refreshControlBar()
+        if chipsFocused || scrubberFocused {
+            surfTimer?.invalidate()
+            scheduleSurfHide()
+        }
     }
 
     /// First confirmed measurement per tune: write the decoder's truth to
@@ -833,17 +851,22 @@ final class LiveTVPlayerViewController: UIViewController {
     private var liveTickX: NSLayoutConstraint?
     private let startTimeLabel = UILabel()
     private let endTimeLabel = UILabel()
+    private let scrubberFocus = ScrubberFocusView()
+    /// Tracked from didUpdateFocus — UIScreen.main.focusedView returns nil
+    /// in some environments, which silently disabled every focus-gated
+    /// input path.
+    private weak var currentFocusView: UIView?
+    private var scrubberFocused: Bool { currentFocusView === scrubberFocus }
     private let chipsRow = UIStackView()
     private let qualityChip = FocusableButton()
     private let feedsChip = FocusableButton()
     private let tracksChip = FocusableButton()
 
     private var chipsFocused: Bool {
-        guard let focused = UIScreen.main.focusedView else { return false }
-        return focused.isDescendant(of: chipsRow)
+        currentFocusView?.isDescendant(of: chipsRow) ?? false
     }
     /// Deterministic focus hand-off into the chip row — the geometric
-    /// search from the center anchor doesn't find buttons at bottom-left.
+    /// search refuses the scrubber-to-chips walk, so DOWN routes it.
     private var wantChipsFocus = false
     private let trackWidth: CGFloat = 1800
     /// Uncommitted scrub offset in seconds (swipe or arrows while the bar
@@ -996,6 +1019,9 @@ final class LiveTVPlayerViewController: UIViewController {
         chipsRow.translatesAutoresizingMaskIntoConstraints = false
         surfOverlay.addSubview(chipsRow)
 
+        scrubberFocus.translatesAutoresizingMaskIntoConstraints = false
+        surfOverlay.addSubview(scrubberFocus)
+
         for label in [startTimeLabel, endTimeLabel] {
             label.font = AppTheme.font(19, weight: .semibold)
             label.textColor = UIColor(white: 0.65, alpha: 1)
@@ -1029,7 +1055,12 @@ final class LiveTVPlayerViewController: UIViewController {
             behindLabel.bottomAnchor.constraint(equalTo: progressTrack.topAnchor, constant: -18),
 
             chipsRow.leadingAnchor.constraint(equalTo: progressTrack.leadingAnchor),
-            chipsRow.topAnchor.constraint(equalTo: progressTrack.bottomAnchor, constant: 14)
+            chipsRow.topAnchor.constraint(equalTo: progressTrack.bottomAnchor, constant: 26),
+
+            scrubberFocus.leadingAnchor.constraint(equalTo: progressTrack.leadingAnchor),
+            scrubberFocus.trailingAnchor.constraint(equalTo: progressTrack.trailingAnchor),
+            scrubberFocus.centerYAnchor.constraint(equalTo: progressTrack.centerYAnchor),
+            scrubberFocus.heightAnchor.constraint(equalToConstant: 32)
         ])
         liveTickX = liveTick.centerXAnchor.constraint(equalTo: progressTrack.leadingAnchor)
         liveTickX?.isActive = true
@@ -1374,7 +1405,10 @@ final class LiveTVPlayerViewController: UIViewController {
     private func showSurf(withStrip: Bool = true) {
         isSurfVisible = true
         stripVisible = withStrip
+        focusAnchor.focusAllowed = false
         surfOverlay.isHidden = false
+        setNeedsFocusUpdate()
+        updateFocusIfNeeded()
         surfScroll.isHidden = !withStrip
         if withStrip { buildSurfStrip() }
         refreshControlBar()
@@ -1425,8 +1459,9 @@ final class LiveTVPlayerViewController: UIViewController {
 
         progressTrack.isHidden = false
         // YouTube TV grammar: no persistent dot — the fill edge IS the
-        // position. The knob materializes only while aiming a scrub.
-        knob.isHidden = !(scrubBase != nil || abs(pendingScrub) > 1)
+        // position. The knob appears while the scrubber is focused or a
+        // scrub is being aimed.
+        knob.isHidden = !(scrubBase != nil || abs(pendingScrub) > 1 || scrubberFocused)
 
         let timeFmt = XtreamAPI.epgDisplayFormatter
         if !isLive {
@@ -1604,6 +1639,8 @@ final class LiveTVPlayerViewController: UIViewController {
     private func hideSurf() {
         isSurfVisible = false
         wantChipsFocus = false
+        focusAnchor.focusAllowed = true
+        setNeedsFocusUpdate()
         barTimer?.invalidate()
         surfTimer?.invalidate()
         UIView.animate(withDuration: 0.3, animations: {
@@ -1653,7 +1690,17 @@ extension LiveTVPlayerViewController: UIGestureRecognizerDelegate {
 
 /// Invisible, focusable. Holds the focus engine inside the player so remote
 /// presses route through this controller instead of the page behind it.
+/// Yields focusability while the control bar is up so the bar's elements
+/// own the focus geometry.
 private final class FocusAnchorView: UIView {
+    var focusAllowed = true
+    override var canBecomeFocused: Bool { focusAllowed }
+}
+
+/// The scrubber as a real focus target — sits over the track; left/right
+/// scrub while it is focused, down reaches the chips, select commits or
+/// toggles pause.
+private final class ScrubberFocusView: UIView {
     override var canBecomeFocused: Bool { true }
 }
 
