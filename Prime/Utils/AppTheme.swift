@@ -219,7 +219,7 @@ enum Layout {
 
     /// Poster card size — sized so ~5.5 cards show across a row (Netflix
     /// density). Oversized cards read as a blown-up phone app, not TV.
-    static let posterSize = CGSize(width: 280, height: 420)
+    static let posterSize = CGSize(width: 312, height: 468)
     /// 16:9 thumbnail card width (Continue Watching, episodes).
     static let thumbWidth: CGFloat = 480
 }

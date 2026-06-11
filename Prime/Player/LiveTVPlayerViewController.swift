@@ -274,6 +274,12 @@ final class LiveTVPlayerViewController: UIViewController {
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         for press in presses {
             if press.type == .menu {
+                // Menu peels ONE layer at a time: panel, scrub-in-progress,
+                // bar, then — and only then — the player itself.
+                if isPanelVisible {
+                    hidePanel()
+                    return
+                }
                 if scrubBase != nil || abs(pendingScrub) > 1 {
                     // Cancel a half-made scrub: resume where you were.
                     pendingScrub = 0
@@ -285,8 +291,11 @@ final class LiveTVPlayerViewController: UIViewController {
                     scheduleSurfHide()
                     return
                 }
-                if isPanelVisible { hidePanel() }
-                else { dismiss(animated: true) }
+                if isSurfVisible {
+                    hideSurf()
+                    return
+                }
+                dismiss(animated: true)
                 return
             }
             if press.type == .playPause {

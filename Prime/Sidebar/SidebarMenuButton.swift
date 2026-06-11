@@ -66,7 +66,7 @@ final class SidebarMenuButton: UIButton {
             // One fixed anchor for both rail states: the icon centers on the
             // x=44 column (button leading is at x=24; +20 = 44) whether the
             // rail is 88pt or 400pt — icons never shift as it breathes.
-            iconView.centerXAnchor.constraint(equalTo: leadingAnchor, constant: 20),
+            iconView.centerXAnchor.constraint(equalTo: leadingAnchor, constant: 30),
             iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
             iconW,
             iconH
