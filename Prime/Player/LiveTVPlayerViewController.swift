@@ -13,6 +13,11 @@ final class LiveTVPlayerViewController: UIViewController {
 
     private var player: AVPlayer?
     private let videoView = LiveVideoView()
+    /// The player has no buttons, and an unfocusable fullscreen modal leaves
+    /// FOCUS ON THE PAGE BEHIND IT — every remote press then routes through
+    /// that hidden chain and never reaches this controller. The invisible
+    /// anchor gives the focus engine a home inside the player.
+    private let focusAnchor = FocusAnchorView()
     private let spinner = PrimeSpinner()
 
     private var currentStream: XtreamStream
@@ -81,9 +86,15 @@ final class LiveTVPlayerViewController: UIViewController {
 
         spinner.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(spinner)
+        focusAnchor.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(focusAnchor)
         NSLayoutConstraint.activate([
             spinner.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            spinner.centerYAnchor.constraint(equalTo: view.centerYAnchor)
+            spinner.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            focusAnchor.widthAnchor.constraint(equalToConstant: 2),
+            focusAnchor.heightAnchor.constraint(equalToConstant: 2),
+            focusAnchor.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            focusAnchor.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -4)
         ])
 
         setupSurfOverlay()
@@ -449,7 +460,9 @@ final class LiveTVPlayerViewController: UIViewController {
     }
 
     override var preferredFocusEnvironments: [UIFocusEnvironment] {
-        isPanelVisible ? [qualityTab] : super.preferredFocusEnvironments
+        if isPanelVisible { return [qualityTab] }
+        if isSurfVisible, stripVisible { return [surfStack] }
+        return [focusAnchor]
     }
 
     /// First confirmed measurement per tune: write the decoder's truth to
@@ -783,4 +796,11 @@ final class LiveTVPlayerViewController: UIViewController {
 private final class LiveVideoView: UIView {
     override static var layerClass: AnyClass { AVPlayerLayer.self }
     var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+}
+
+
+/// Invisible, focusable. Holds the focus engine inside the player so remote
+/// presses route through this controller instead of the page behind it.
+private final class FocusAnchorView: UIView {
+    override var canBecomeFocused: Bool { true }
 }

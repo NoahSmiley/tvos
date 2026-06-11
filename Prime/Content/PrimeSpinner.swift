@@ -57,6 +57,20 @@ final class PrimeSpinner: UIView {
         guard !isAnimating else { return }
         isAnimating = true
         isHidden = false
+        addAnimations()
+        UIView.animate(withDuration: 0.25) { self.alpha = 1 }
+    }
+
+    /// Core Animation silently discards animations added while the layer
+    /// has no window (and strips them on backgrounding) — the spinner sat
+    /// static whenever startAnimating ran before attach. Re-arm on attach.
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil, isAnimating { addAnimations() }
+    }
+
+    private func addAnimations() {
+        guard arc.animation(forKey: "spin") == nil else { return }
         let spin = CABasicAnimation(keyPath: "transform.rotation.z")
         spin.fromValue = 0
         spin.toValue = CGFloat.pi * 2
@@ -70,7 +84,6 @@ final class PrimeSpinner: UIView {
         breathe.autoreverses = true
         breathe.repeatCount = .infinity
         glow.add(breathe, forKey: "breathe")
-        UIView.animate(withDuration: 0.25) { self.alpha = 1 }
     }
 
     func stopAnimating() {
