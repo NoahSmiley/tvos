@@ -313,7 +313,7 @@ final class LiveTVViewController: UIViewController {
         guard let dir = FileManager.default.urls(for: .applicationSupportDirectory,
                                                  in: .userDomainMask).first else { return nil }
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("livetv-catalog.json")
+        return dir.appendingPathComponent("livetv-catalog-v2.json")
     }
 
     /// Renders last session's channel shelves instantly. Returns true when
@@ -402,7 +402,9 @@ final class LiveTVViewController: UIViewController {
                                 let prefix = upper.components(separatedBy: "|").first?.trimmingCharacters(in: .whitespaces) ?? ""
                                 if prefix != "US" && prefix != "4K" && !prefix.isEmpty { return false }
                             }
-                            return true
+                            // Curate to the YouTube TV lineup — the provider
+                            // firehose buried the channels anyone watches.
+                            return ChannelLineup.isIncluded(stream.name)
                         }
 
                         for s in filtered { allStreamsCache[s.streamId] = s }

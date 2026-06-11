@@ -86,6 +86,44 @@ final class GuideViewController: UIViewController {
         buildList()
         applyFilter(0)
 
+        #if DEBUG
+        // Visual test rig (sim remote input is unusable): walks focus down
+        // the rows on a timer, then fires select on the focused block —
+        // screenshots taken externally verify chip/header/playback.
+        if ProcessInfo.processInfo.environment["PRIME_GUIDE_WALK"] != nil {
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 6_000_000_000)
+                for step in 0..<4 {
+                    await MainActor.run {
+                        guard let self, !self.channels.isEmpty else { return }
+                        let target = min(step * 2, self.channels.count - 1)
+                        let path = IndexPath(item: target, section: 0)
+                        self.collectionView.scrollToItem(at: path, at: .centeredVertically, animated: false)
+                        self.collectionView.layoutIfNeeded()
+                        if let cell = self.collectionView.cellForItem(at: path) as? GuideRowCell {
+                            self.debugFocusBlock = cell.bestBlock
+                            // Request the CELL — it forwards into its on-now
+                            // block via preferredFocusEnvironments.
+                            UIFocusSystem.focusSystem(for: self)?.requestFocusUpdate(to: cell)
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                                let focused = UIFocusSystem.focusSystem(for: self)?.focusedItem
+                                let name = (focused as? UIView).map { String(describing: Swift.type(of: $0)) } ?? "nil"
+                                Log.info(.liveTV, "WALK step=\(step) focused=\(name)")
+                            }
+                        } else {
+                            Log.info(.liveTV, "WALK step=\(step) NO CELL")
+                        }
+                    }
+                    try? await Task.sleep(nanoseconds: 4_000_000_000)
+                }
+                await MainActor.run {
+                    guard let self else { return }
+                    (self.debugFocusBlock as? UIControl)?.sendActions(for: .primaryActionTriggered)
+                }
+            }
+        }
+        #endif
+
         nowLineTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             self?.positionNowLine()
         }
@@ -225,6 +263,14 @@ final class GuideViewController: UIViewController {
             detailDescLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -Layout.trailingPadding)
         ])
     }
+
+    #if DEBUG
+    private var debugFocusBlock: UIView?
+    override var preferredFocusEnvironments: [UIFocusEnvironment] {
+        if let debugFocusBlock { return [debugFocusBlock] }
+        return super.preferredFocusEnvironments
+    }
+    #endif
 
     /// Focus landed on a row/block — rewrite the header and track the chip.
     private func showDetails(stream: XtreamStream, cleanName: String,
@@ -451,14 +497,6 @@ final class GuideViewController: UIViewController {
 
 extension GuideViewController: UICollectionViewDataSource, UICollectionViewDelegate {
 
-    /// THE scroll-focus fix: cells are focusable by default, so vertical
-    /// moves focused the invisible row CELL instead of the program blocks
-    /// inside it — no white block, no chip highlight, no header update, and
-    /// select hit a cell nobody was listening to. Blocks own focus.
-    func collectionView(_ collectionView: UICollectionView, canFocusItemAt indexPath: IndexPath) -> Bool {
-        false
-    }
-
     func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
         channels.count
     }
@@ -558,7 +596,11 @@ private final class GuideRowCell: UICollectionViewCell {
         nameLabel.translatesAutoresizingMaskIntoConstraints = false
         chip.addSubview(nameLabel)
 
-        blockScroll.isUserInteractionEnabled = false
+        // isScrollEnabled=false, NOT isUserInteractionEnabled=false: a
+        // disabled-interaction ancestor makes every block inside UNFOCUSABLE
+        // on tvOS — the root cause of the guide's dead navigation. Scrolling
+        // stays programmatic (master offset); focus reaches the blocks.
+        blockScroll.isScrollEnabled = false
         blockScroll.clipsToBounds = true
         blockScroll.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(blockScroll)
@@ -606,6 +648,24 @@ private final class GuideRowCell: UICollectionViewCell {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    var firstFocusableBlock: UIView? {
+        blockContent.subviews.first { $0 is GuideBlockButton }
+    }
+
+    /// The block to land on when this row gains focus: the one airing now.
+    var bestBlock: UIView? {
+        let blocks = blockContent.subviews.compactMap { $0 as? GuideBlockButton }
+        return blocks.first { $0.representsOnNow } ?? blocks.first
+    }
+
+    /// Cells are focus FORWARDERS: the engine focuses the row natively
+    /// (vertical navigation just works), and the cell immediately hands
+    /// focus to its on-now program block. The cell itself never shows focus.
+    override var preferredFocusEnvironments: [UIFocusEnvironment] {
+        if let bestBlock { return [bestBlock] }
+        return super.preferredFocusEnvironments
+    }
 
     /// The whole row answers "where am I": the focused row's chip flips to a
     /// WHITE card (the rail's focus language) and its lane brightens — the
@@ -727,6 +787,9 @@ private final class GuideBlockButton: UIButton {
     private let progressFill = UIView()
     private var titleLeading: NSLayoutConstraint?
     private var timeLeading: NSLayoutConstraint?
+
+    /// True when this block is the row's "on now" landing target.
+    var representsOnNow: Bool { program?.isOnNow ?? true }
 
     init(program: LiveProgram?, stream: XtreamStream, channelName: String) {
         self.program = program

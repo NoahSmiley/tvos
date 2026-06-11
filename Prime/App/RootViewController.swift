@@ -65,6 +65,12 @@ final class RootViewController: UIViewController {
            let dest = SidebarDestination.allCases.first(where: { "\($0)" == boot }) {
             navigateTo(dest)
             sidebarVC.selectDestination(dest, animated: false)
+            // Booting into a non-home tab skips the home hero's focus
+            // handshake — complete it so focus enters the content (otherwise
+            // the rail holds focus and overrides every programmatic update).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+                self?.contentDidBecomeFocusable()
+            }
         } else {
             navigateTo(.home)
         }

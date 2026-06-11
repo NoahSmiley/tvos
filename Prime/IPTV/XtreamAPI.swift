@@ -367,6 +367,68 @@ enum RecentChannels {
     }
 }
 
+// MARK: - Channel Lineup
+
+/// Curates the provider's firehose (~thousands of channels) down to the
+/// YouTube TV lineup (base plan + linear add-on networks like NFL RedZone),
+/// minus Spanish/Filipino-language feeds. Exclusions always win.
+enum ChannelLineup {
+
+    /// Language/region feeds excluded even when a pattern would match.
+    private static let excluded: [String] = [
+        "DEPORTES", "ESPANOL", "ESPAÑOL", "LATINO", "TELEMUNDO", "UNIVISION",
+        "UNIMAS", "UNIMÁS", "GALAVISION", "GALAVISIÓN", "TUDN", "ESTRELLA",
+        "MEXICANO", "UNIVERSO", "TR3S", "BANDAMAX", "TELEHIT", "TLNOVELAS",
+        "DE PELICULA", "DE PELÍCULA", "FOROTV", "PASIONES", "CINELATINO",
+        "WAPA", "FILIPINO", "PINOY", "GMA ", "TFC", "CINE SONY", "AZTECA",
+        "CARACOL", "RCN", "ANTENA 3", "NTN 24", "TYC"
+    ]
+
+    /// National feeds matched exactly against the cleaned base name.
+    private static let exact: Set<String> = [
+        "ABC", "CBS", "NBC", "FOX", "THE CW", "CW", "PBS", "ION", "MYNETWORKTV",
+        "A&E", "AMC", "ANIMAL PLANET", "BBC AMERICA", "BBC NEWS", "BBC WORLD NEWS",
+        "BET", "BET HER", "BRAVO", "BOUNCE", "BTN", "BIG TEN NETWORK",
+        "CARTOON NETWORK", "ADULT SWIM", "CMT", "CNBC", "CNN", "HLN",
+        "COMEDY CENTRAL", "COURT TV", "COZI TV", "DABL", "E!",
+        "FOOD NETWORK", "FREEFORM", "FS1", "FS2", "FX", "FXM", "FXX",
+        "FOX BUSINESS", "FOX NEWS", "FOX NEWS CHANNEL", "FOX WEATHER",
+        "GOLF", "GOLF CHANNEL", "GREAT AMERICAN FAMILY", "GSN", "GAME SHOW NETWORK",
+        "HGTV", "HSN", "HISTORY", "HISTORY CHANNEL", "IFC", "ID",
+        "INVESTIGATION DISCOVERY", "LIFETIME", "LMN", "FYI", "LAW & CRIME",
+        "MAGNOLIA NETWORK", "MOTORTREND", "MOTOR TREND", "MSNBC", "MS NOW",
+        "NBA TV", "NBC NEWS NOW", "NATIONAL GEOGRAPHIC", "NAT GEO", "NAT GEO WILD",
+        "NATGEO WILD", "NEWSMAX", "NEWSNATION", "NFL NETWORK", "NFL REDZONE",
+        "REDZONE", "OWN", "OXYGEN", "PARAMOUNT NETWORK", "POP", "QVC",
+        "SEC NETWORK", "ACC NETWORK", "ACCN", "CBS SPORTS NETWORK",
+        "SMITHSONIAN", "SMITHSONIAN CHANNEL", "SUNDANCE", "SUNDANCETV",
+        "SYFY", "TBS", "TCM", "TLC", "TNT", "TRAVEL CHANNEL", "TRUTV", "TRU TV",
+        "TV LAND", "TVLAND", "USA", "USA NETWORK", "VH1", "WE TV", "WETV",
+        "WEATHER CHANNEL", "THE WEATHER CHANNEL", "TENNIS CHANNEL", "TENNIS",
+        "STADIUM", "FANDUEL TV", "FANDUEL", "FOX SOCCER PLUS", "WILLOW",
+        "VICE", "VICE TV", "MGM+", "MGM PLUS", "SHOWTIME", "STARZ", "ENCORE",
+        "OUTSIDE TV", "SPORTSGRID"
+    ]
+
+    /// Families with multiplex/affiliate variants ("ESPN 2", "HBO ZONE",
+    /// "ABC 7 NEW YORK") — prefix-matched, still subject to exclusions.
+    private static let prefixes: [String] = [
+        "ESPN", "HBO", "CINEMAX", "SHOWTIME", "STARZ", "ENCORE", "C-SPAN", "CSPAN",
+        "NICK", "TEENNICK", "TEEN NICK", "DISNEY", "HALLMARK", "MTV", "DISCOVERY",
+        "ABC ", "NBC ", "CBS ", "FOX ", "CW ", "PBS ", "ION ", "BEIN SPORTS",
+        "NFL ", "OXYGEN", "BRAVO", "AMC "
+    ]
+
+    static func isIncluded(_ providerName: String) -> Bool {
+        let base = ChannelNames.base(providerName).uppercased()
+        guard !base.isEmpty else { return false }
+        for bad in excluded where base.contains(bad) { return false }
+        if exact.contains(base) { return true }
+        for prefix in prefixes where base.hasPrefix(prefix) { return true }
+        return false
+    }
+}
+
 // MARK: - Channel Names
 
 /// Channel-name cleanup shared by Home and Live TV — provider names carry
