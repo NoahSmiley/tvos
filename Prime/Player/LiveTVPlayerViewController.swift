@@ -175,6 +175,21 @@ final class LiveTVPlayerViewController: UIViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        // Self-diagnosis on real hardware: force focus into the player and
+        // report — visibly — whether it actually landed here. If it didn't,
+        // remote presses are routing to the page behind this modal and
+        // that's the whole story.
+        setNeedsFocusUpdate()
+        updateFocusIfNeeded()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+            guard let self else { return }
+            let focused = UIScreen.main.focusedView
+            if let focused, focused.isDescendant(of: self.view) {
+                self.showPill("  ✓ REMOTE READY · v35  ")
+            } else {
+                self.showPill("  ⚠ FOCUS OUTSIDE PLAYER (\(type(of: focused ?? UIView()))) — buttons routing elsewhere  ", autoHide: false)
+            }
+        }
         let center = MPRemoteCommandCenter.shared()
         center.togglePlayPauseCommand.isEnabled = true
         remoteTargets.append(center.togglePlayPauseCommand.addTarget { [weak self] _ in
