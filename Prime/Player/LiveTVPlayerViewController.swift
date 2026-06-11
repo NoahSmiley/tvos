@@ -323,8 +323,8 @@ final class LiveTVPlayerViewController: UIViewController {
             if press.type == .upArrow, scrubberFocused, !isPanelVisible {
                 return
             }
-            if press.type == .upArrow, !isPanelVisible, isLive, !stripVisible, !isSurfVisible {
-                showSurf(withStrip: true)
+            if press.type == .upArrow, !isPanelVisible, !isSurfVisible {
+                showSurf()
                 return
             }
         }
@@ -680,12 +680,6 @@ final class LiveTVPlayerViewController: UIViewController {
     /// Chips toggle their own sheet: same chip closes, another switches.
     private var visiblePanelChip: FocusableButton?
 
-    @objc private func channelsChipTapped() {
-        hidePanel()
-        hideSurf()
-        showSurf(withStrip: true)
-    }
-
     @objc private func qualityChipTapped() { toggleChipPanel(qualityChip) { self.showQualityTab() } }
     @objc private func feedsChipTapped() { toggleChipPanel(feedsChip) { self.showFeedsTab() } }
     @objc private func tracksChipTapped() { toggleChipPanel(tracksChip) { self.showTracksTab() } }
@@ -865,7 +859,6 @@ final class LiveTVPlayerViewController: UIViewController {
     private let qualityChip = FocusableButton()
     private let feedsChip = FocusableButton()
     private let tracksChip = FocusableButton()
-    private let channelsChip = FocusableButton()
 
     private var chipsFocused: Bool {
         currentFocusView?.isDescendant(of: chipsRow) ?? false
@@ -1015,16 +1008,12 @@ final class LiveTVPlayerViewController: UIViewController {
         qualityChip.addTarget(self, action: #selector(qualityChipTapped), for: .primaryActionTriggered)
         feedsChip.addTarget(self, action: #selector(feedsChipTapped), for: .primaryActionTriggered)
         tracksChip.addTarget(self, action: #selector(tracksChipTapped), for: .primaryActionTriggered)
-        channelsChip.style(title: "Channels", icon: "rectangle.grid.2x2", isPrimary: false)
-        channelsChip.addTarget(self, action: #selector(channelsChipTapped), for: .primaryActionTriggered)
         feedsChip.isHidden = !isLive
-        channelsChip.isHidden = !isLive
         chipsRow.axis = .horizontal
         chipsRow.spacing = 14
         chipsRow.addArrangedSubview(qualityChip)
         chipsRow.addArrangedSubview(feedsChip)
         chipsRow.addArrangedSubview(tracksChip)
-        chipsRow.addArrangedSubview(channelsChip)
         chipsRow.translatesAutoresizingMaskIntoConstraints = false
         surfOverlay.addSubview(chipsRow)
 
@@ -1387,14 +1376,13 @@ final class LiveTVPlayerViewController: UIViewController {
 
     @objc private func handleSwipeUp() {
         guard isLive else {
-            if !isSurfVisible { showSurf(withStrip: false) }
+            if !isSurfVisible { showSurf() }
             return
         }
         if !isSurfVisible {
-            showSurf(withStrip: true)
+            showSurf()
         } else if !stripVisible {
-            // Bar already up: swipe up expands into the channel strip.
-            showSurf(withStrip: true)
+            return
         } else {
             // Channel up
             let newIndex = currentChannelIndex - 1
@@ -1412,23 +1400,22 @@ final class LiveTVPlayerViewController: UIViewController {
         }
     }
 
-    private func showSurf(withStrip: Bool = true) {
+    private func showSurf(withStrip: Bool = false) {
+        // The channel strip is retired — the transport bar with its chip
+        // row is the player's one overlay.
         isSurfVisible = true
-        stripVisible = withStrip
+        stripVisible = false
         focusAnchor.focusAllowed = false
         surfOverlay.isHidden = false
-        surfScroll.isHidden = !withStrip
-        // The strip and the transport bar are separate modes — stacking
-        // them was unreadable.
-        for element in [progressTrack, knob, liveWord, behindLabel,
+        surfScroll.isHidden = true
+        for element in [progressTrack, liveWord, behindLabel,
                         startTimeLabel, endTimeLabel, clockLabel, stateBadge] {
-            element.isHidden = withStrip
+            element.isHidden = false
         }
-        chipsRow.isHidden = withStrip
-        scrubberFocus.isHidden = withStrip
+        chipsRow.isHidden = false
+        scrubberFocus.isHidden = false
         setNeedsFocusUpdate()
         updateFocusIfNeeded()
-        if withStrip { buildSurfStrip() }
         refreshControlBar()
         barTimer?.invalidate()
         barTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
