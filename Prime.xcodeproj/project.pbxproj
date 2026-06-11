@@ -85,6 +85,7 @@
 		A10000FB /* EPGStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000FB /* EPGStore.swift */; };
 		A10000FC /* GuideViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000FC /* GuideViewController.swift */; };
 		A10000FD /* LiveSearchResultsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000FD /* LiveSearchResultsViewController.swift */; };
+		A10000FE /* StreamQuality.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000FE /* StreamQuality.swift */; };
 		A10000E4 /* CollectionMovieCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000E4 /* CollectionMovieCard.swift */; };
 		A10000E5 /* RemoteStreamQuality.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000E5 /* RemoteStreamQuality.swift */; };
 		A10000E7 /* SurfChannelCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000E7 /* SurfChannelCard.swift */; };
@@ -174,6 +175,7 @@
 		B10000FB /* EPGStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EPGStore.swift; sourceTree = "<group>"; };
 		B10000FC /* GuideViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuideViewController.swift; sourceTree = "<group>"; };
 		B10000FD /* LiveSearchResultsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveSearchResultsViewController.swift; sourceTree = "<group>"; };
+		B10000FE /* StreamQuality.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamQuality.swift; sourceTree = "<group>"; };
 		B10000E4 /* CollectionMovieCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionMovieCard.swift; sourceTree = "<group>"; };
 		B10000E5 /* RemoteStreamQuality.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteStreamQuality.swift; sourceTree = "<group>"; };
 		B10000E7 /* SurfChannelCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurfChannelCard.swift; sourceTree = "<group>"; };
@@ -337,6 +339,7 @@
 			children = (
 				B1000015 /* PlayerViewController.swift */,
 				B100001C /* LiveTVPlayerViewController.swift */,
+				B10000FE /* StreamQuality.swift */,
 				B10000E7 /* SurfChannelCard.swift */,
 				868B16B006639DD967C27A2A /* UpNextCardView.swift */,
 			);
@@ -470,6 +473,7 @@
 				A1000013 /* SearchViewController.swift in Sources */,
 				A1000014 /* SettingsViewController.swift in Sources */,
 				A1000015 /* PlayerViewController.swift in Sources */,
+				A10000FE /* StreamQuality.swift in Sources */,
 				A1000016 /* XtreamAPI.swift in Sources */,
 				A1000017 /* ThumbnailCardCell.swift in Sources */,
 				A1000018 /* HeroBannerView.swift in Sources */,
@@ -599,7 +603,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = "App Icon & Top Shelf Image";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 18;
 				DEVELOPMENT_TEAM = 8656625Z2P;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Prime/Resources/Info.plist;
@@ -622,7 +626,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = "App Icon & Top Shelf Image";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 18;
 				DEVELOPMENT_TEAM = 8656625Z2P;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Prime/Resources/Info.plist;

@@ -7,36 +7,14 @@ import AVFoundation
 /// flipbook — cards loop it and the page reads as live, YouTube TV-style,
 /// at zero connection cost.
 enum ChannelStills {
-    final class FrameBox {
-        var frames: [UIImage] = []
-    }
-
-    static let cache: NSCache<NSNumber, FrameBox> = {
-        let c = NSCache<NSNumber, FrameBox>()
-        c.countLimit = 24
+    static let cache: NSCache<NSNumber, UIImage> = {
+        let c = NSCache<NSNumber, UIImage>()
+        c.countLimit = 32
         return c
     }()
 
-    static func frames(for streamId: Int) -> [UIImage] {
-        cache.object(forKey: NSNumber(value: streamId))?.frames ?? []
-    }
-
     static func still(for streamId: Int) -> UIImage? {
-        frames(for: streamId).first
-    }
-
-    /// Appends a frame, returning the new count. A fresh burst resets the box.
-    static func append(_ image: UIImage, for streamId: Int, resetting: Bool) -> Int {
-        let key = NSNumber(value: streamId)
-        let box: FrameBox
-        if !resetting, let existing = cache.object(forKey: key) {
-            box = existing
-        } else {
-            box = FrameBox()
-            cache.setObject(box, forKey: key)
-        }
-        box.frames.append(image)
-        return box.frames.count
+        cache.object(forKey: NSNumber(value: streamId))
     }
 }
 
@@ -105,12 +83,6 @@ final class LiveTVHeroView: UIView {
     private var tickTimer: Timer?
     private var videoOutput: AVPlayerItemVideoOutput?
     private var captureTask: Task<Void, Never>?
-    /// Idle harvesting: the account allows ONE stream, so while the user
-    /// dwells, that stream moonlights — freezing the billboard on its last
-    /// frame and tuning through visible cards to capture flipbook bursts.
-    private var harvestTask: Task<Void, Never>?
-    var harvestCandidates: (() -> [Int])?
-    private let freezeFrame = UIImageView()
     /// False while the billboard is scrolled out of view — no preview (and
     /// no held provider connection) for a billboard nobody can see.
     private var isOnscreen = true
@@ -129,14 +101,6 @@ final class LiveTVHeroView: UIView {
         previewView.playerLayer.videoGravity = .resizeAspectFill
         previewView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(previewView)
-
-        // Covers the video with its own last frame while the connection is
-        // off harvesting other channels.
-        freezeFrame.contentMode = .scaleAspectFill
-        freezeFrame.clipsToBounds = true
-        freezeFrame.alpha = 0
-        freezeFrame.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(freezeFrame)
 
         // Same scrim language as the Home hero: text always reads.
         // Strong only where the text actually sits; the right two-thirds of
@@ -236,11 +200,6 @@ final class LiveTVHeroView: UIView {
             previewView.leadingAnchor.constraint(equalTo: leadingAnchor),
             previewView.trailingAnchor.constraint(equalTo: trailingAnchor),
             previewView.bottomAnchor.constraint(equalTo: bottomAnchor),
-
-            freezeFrame.topAnchor.constraint(equalTo: topAnchor),
-            freezeFrame.leadingAnchor.constraint(equalTo: leadingAnchor),
-            freezeFrame.trailingAnchor.constraint(equalTo: trailingAnchor),
-            freezeFrame.bottomAnchor.constraint(equalTo: bottomAnchor),
 
             logoImageView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: lead),
             logoImageView.bottomAnchor.constraint(equalTo: eyebrowLabel.topAnchor, constant: -22),
@@ -505,14 +464,12 @@ final class LiveTVHeroView: UIView {
                     self.pendingPlayer = nil
                     self.previewingStreamId = streamId
                     p.play()
-                    UIView.animate(withDuration: 0.4) { self.freezeFrame.alpha = 0 }
                     if self.previewView.alpha < 1 {
                         UIView.animate(withDuration: 0.7, delay: 0, options: [.allowUserInteraction]) {
                             self.previewView.alpha = 1
                         }
                     }
                     self.scheduleStillCapture(streamId: streamId, item: observed, output: output)
-                    self.scheduleHarvest()
                 case .failed:
                     Log.error(.liveTV, "Preview failed stream=\(streamId): \(errorText ?? "unknown")")
                     self.pendingPlayer = nil
@@ -528,48 +485,37 @@ final class LiveTVHeroView: UIView {
 
     private static let stillContext = CIContext()
 
-    /// A beat into the preview, lift a BURST of frames (~5s of television at
-    /// ~1.5fps) and hand it to the channel cards as a loopable flipbook.
+    /// A couple of seconds into the preview, lift one frame and hand it to
+    /// the channel cards — the page's imagery grows out of actual browsing.
     private func scheduleStillCapture(streamId: Int, item: AVPlayerItem, output: AVPlayerItemVideoOutput) {
         captureTask?.cancel()
         captureTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 1_600_000_000)
-            var captured = 0
-            for _ in 0..<12 {
+            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            for _ in 0..<3 {
                 guard let self, !Task.isCancelled, self.currentStreamId == streamId,
                       self.player?.currentItem === item else { return }
                 let time = item.currentTime()
                 if output.hasNewPixelBuffer(forItemTime: time),
                    let buffer = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) {
-                    captured += 1
-                    Self.storeFrame(buffer, streamId: streamId, isFirst: captured == 1,
-                                    burstDone: captured == 8)
-                    if captured >= 8 { return }
+                    Self.storeStill(buffer, streamId: streamId)
+                    return
                 }
-                try? await Task.sleep(nanoseconds: 650_000_000)
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
             }
         }
     }
 
-    private static func storeFrame(_ buffer: CVPixelBuffer, streamId: Int,
-                                   isFirst: Bool, burstDone: Bool) {
+    private static func storeStill(_ buffer: CVPixelBuffer, streamId: Int) {
         Task.detached(priority: .utility) {
             let ci = CIImage(cvPixelBuffer: buffer)
-            // ~480px wide is plenty for a 320pt card backdrop; JPEG-backed so
-            // off-screen channels stay cheap until their frames render.
-            let scale = 480.0 / max(ci.extent.width, 1)
+            let scale = 640.0 / max(ci.extent.width, 1)
             let scaled = ci.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-            guard let cg = stillContext.createCGImage(scaled, from: scaled.extent),
-                  let jpeg = UIImage(cgImage: cg).jpegData(compressionQuality: 0.7),
-                  let image = UIImage(data: jpeg) else { return }
+            guard let cg = stillContext.createCGImage(scaled, from: scaled.extent) else { return }
+            let image = UIImage(cgImage: cg)
             await MainActor.run {
-                let count = ChannelStills.append(image, for: streamId, resetting: isFirst)
-                // Notify when the first frame lands (instant still) and when
-                // the loop is worth animating.
-                if count == 1 || count == 4 || burstDone {
-                    NotificationCenter.default.post(name: .channelStillCaptured, object: nil,
-                                                    userInfo: ["streamId": streamId])
-                }
+                ChannelStills.cache.setObject(image, forKey: NSNumber(value: streamId))
+                NotificationCenter.default.post(name: .channelStillCaptured, object: nil,
+                                                userInfo: ["streamId": streamId])
             }
         }
     }
@@ -578,91 +524,7 @@ final class LiveTVHeroView: UIView {
     /// connection immediately.
     func stopPreview() {
         previewTask?.cancel()
-        harvestTask?.cancel()
         stopPlayerOnly()
-    }
-
-    // MARK: - Idle harvesting (single-connection "wall of live")
-
-    /// After the focused channel's burst lands and the user keeps dwelling,
-    /// borrow the connection: freeze the billboard on its last frame, tune
-    /// through visible cards lacking flipbooks, capture a burst each, then
-    /// hand the glass back. Any focus change aborts instantly.
-    private func scheduleHarvest() {
-        harvestTask?.cancel()
-        let anchor = currentStreamId
-        harvestTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 11_000_000_000)
-            guard let self, !Task.isCancelled, self.currentStreamId == anchor,
-                  self.isOnscreen, self.window != nil else { return }
-            await self.runHarvest(returningTo: anchor)
-        }
-    }
-
-    private func runHarvest(returningTo anchor: Int) async {
-        guard let targets = harvestCandidates?(),
-              case let queue = targets.filter({ $0 != anchor }).prefix(6),
-              !queue.isEmpty else { return }
-
-        // Freeze the billboard on this channel's freshest frame.
-        if let frame = ChannelStills.still(for: anchor) {
-            freezeFrame.image = frame
-            freezeFrame.alpha = 1
-        }
-        statusObserver?.invalidate()
-        player?.pause()
-        previewView.playerLayer.player = nil
-        player = nil
-        previewingStreamId = -1
-
-        for streamId in queue {
-            guard !Task.isCancelled, currentStreamId == anchor, isOnscreen, window != nil else { break }
-            Log.info(.liveTV, "Harvest stream=\(streamId)")
-            await harvestBurst(streamId: streamId)
-        }
-
-        // Hand the glass back to the focused channel.
-        guard !Task.isCancelled, currentStreamId == anchor, isOnscreen, window != nil else { return }
-        startPreview(streamId: anchor)
-    }
-
-    /// Tunes one channel headlessly (no layer) and captures a short burst.
-    private func harvestBurst(streamId: Int) async {
-        guard let url = XtreamAPI.shared.streamURL(for: streamId) else { return }
-        let item = AVPlayerItem(url: url)
-        item.preferredForwardBufferDuration = 2
-        let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
-        ])
-        item.add(output)
-        let p = AVPlayer(playerItem: item)
-        p.isMuted = true
-        p.automaticallyWaitsToMinimizeStalling = false
-        defer { p.pause() }
-
-        // Wait for ready (bounded), then play and lift frames.
-        for _ in 0..<14 {
-            if item.status == .readyToPlay { break }
-            if item.status == .failed || Task.isCancelled { return }
-            try? await Task.sleep(nanoseconds: 500_000_000)
-        }
-        guard item.status == .readyToPlay else { return }
-        p.play()
-        try? await Task.sleep(nanoseconds: 1_200_000_000)
-
-        var captured = 0
-        for _ in 0..<12 {
-            guard !Task.isCancelled else { return }
-            let time = item.currentTime()
-            if output.hasNewPixelBuffer(forItemTime: time),
-               let buffer = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) {
-                captured += 1
-                Self.storeFrame(buffer, streamId: streamId, isFirst: captured == 1,
-                                burstDone: captured == 8)
-                if captured >= 8 { return }
-            }
-            try? await Task.sleep(nanoseconds: 650_000_000)
-        }
     }
 
     private func stopPlayerOnly() {

@@ -86,6 +86,7 @@ enum FavoritePicks {
 extension Notification.Name {
     static let favoritePickChanged = Notification.Name("me.athion.prime.favoritePickChanged")
     static let liveFavoritesChanged = Notification.Name("me.athion.prime.liveFavoritesChanged")
+    static let epgRefreshed = Notification.Name("me.athion.prime.epgRefreshed")
 }
 
 // MARK: - My Channels (live TV favorites)

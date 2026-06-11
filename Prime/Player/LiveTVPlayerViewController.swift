@@ -29,6 +29,16 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
 
     var onChannelChanged: ((XtreamStream) -> Void)?
 
+    // Quality verification: live decoder measurements drive the Quality
+    // info tab, the Feeds tab offers the provider's other quality variants
+    // of this channel, and the pill flashes the verified numbers per tune.
+    private let qualityMonitor = StreamQualityMonitor()
+    private var qualityPanel: QualityInfoViewController?
+    private var feedsPanel: FeedsInfoViewController?
+    private let verifyPill = UILabel()
+    private var pillTimer: Timer?
+    private var pillVerifiedStreamId = -1
+
     init(stream: XtreamStream, channels: [XtreamStream], cleanName: @escaping (XtreamStream) -> String) {
         self.currentStream = stream
         self.channels = channels
@@ -43,6 +53,7 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         setupSurfOverlay()
+        setupQualityPanels()
         loadStream(currentStream)
         setupGestures()
     }
@@ -52,6 +63,8 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
         surfTimer?.invalidate()
         epgTask?.cancel()
         statusObserver?.invalidate()
+        qualityMonitor.detach()
+        pillTimer?.invalidate()
         player?.pause()
     }
 
@@ -99,6 +112,14 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
         titleItem.value = cleanName(stream) as NSString
         playerItem.externalMetadata = [titleItem]
 
+        // Re-verify every tune: claim comes from the channel's name tag,
+        // truth comes from the decoder a few seconds later.
+        qualityMonitor.attach(to: playerItem)
+        qualityPanel?.update(claimed: .from(liveStreamName: stream.name))
+        pillVerifiedStreamId = -1
+        hideVerifyPill()
+        refreshFeedsPanel()
+
         if player == nil {
             player = AVPlayer(playerItem: playerItem)
         } else {
@@ -138,6 +159,88 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
             text += " · \(mins)m left"
         }
         nowPlayingInfoLabel.text = text
+    }
+
+    // MARK: - Quality verification
+
+    private func setupQualityPanels() {
+        let quality = QualityInfoViewController(claimed: .from(liveStreamName: currentStream.name))
+        let feeds = FeedsInfoViewController(currentStreamId: currentStream.streamId)
+        feeds.onPick = { [weak self] feed in
+            // Same channel, different provider feed — retune without touching
+            // surf position or recents; the monitor re-verifies the new feed.
+            self?.loadStream(feed.stream)
+        }
+        qualityPanel = quality
+        feedsPanel = feeds
+        customInfoViewControllers = [quality, feeds]
+
+        qualityMonitor.onUpdate = { [weak self] measured in
+            self?.qualityPanel?.apply(measured)
+            self?.maybeShowVerifyPill(measured)
+        }
+
+        verifyPill.font = AppTheme.font(20, weight: .semibold)
+        verifyPill.textColor = .white
+        verifyPill.backgroundColor = UIColor.black.withAlphaComponent(0.55)
+        verifyPill.layer.cornerRadius = 10
+        verifyPill.layer.masksToBounds = true
+        verifyPill.layer.borderWidth = 1
+        verifyPill.layer.borderColor = UIColor(white: 1, alpha: 0.12).cgColor
+        verifyPill.textAlignment = .center
+        verifyPill.alpha = 0
+        verifyPill.translatesAutoresizingMaskIntoConstraints = false
+        let host: UIView = contentOverlayView ?? view
+        host.addSubview(verifyPill)
+        NSLayoutConstraint.activate([
+            verifyPill.topAnchor.constraint(equalTo: host.safeAreaLayoutGuide.topAnchor, constant: 24),
+            verifyPill.trailingAnchor.constraint(equalTo: host.safeAreaLayoutGuide.trailingAnchor, constant: -40),
+            verifyPill.heightAnchor.constraint(equalToConstant: 52)
+        ])
+    }
+
+    /// First verified measurement after a tune: flash the real numbers
+    /// ("● 1080p · 7.4 Mb/s · VERIFIED") top-right, then get out of the way.
+    private func maybeShowVerifyPill(_ measured: MeasuredQuality) {
+        guard measured.hasVideo,
+              pillVerifiedStreamId != currentStream.streamId,
+              let cls = measured.resolutionClass else { return }
+        pillVerifiedStreamId = currentStream.streamId
+
+        var text = "  ● \(cls)"
+        if measured.deliveredMbps > 0 { text += String(format: " · %.1f Mb/s", measured.deliveredMbps) }
+        text += " · VERIFIED  "
+        verifyPill.text = text
+
+        pillTimer?.invalidate()
+        UIView.animate(withDuration: 0.35) { self.verifyPill.alpha = 1 }
+        pillTimer = Timer.scheduledTimer(withTimeInterval: 4, repeats: false) { [weak self] _ in
+            self?.hideVerifyPill()
+        }
+    }
+
+    private func hideVerifyPill() {
+        pillTimer?.invalidate()
+        UIView.animate(withDuration: 0.35) { self.verifyPill.alpha = 0 }
+    }
+
+    /// Quality variants of the current channel from the provider catalog —
+    /// served from the in-memory snapshot when present, fetched once if not.
+    private func refreshFeedsPanel() {
+        let catalog = XtreamAPI.shared.cachedCatalog()
+        if !catalog.isEmpty {
+            feedsPanel?.update(feeds: ChannelFeeds.variants(of: currentStream, in: catalog),
+                               currentStreamId: currentStream.streamId)
+            return
+        }
+        feedsPanel?.update(feeds: [], currentStreamId: currentStream.streamId)
+        let stream = currentStream
+        Task { [weak self] in
+            guard let all = try? await XtreamAPI.shared.getLiveStreams(),
+                  let self, self.currentStream.streamId == stream.streamId else { return }
+            self.feedsPanel?.update(feeds: ChannelFeeds.variants(of: stream, in: all),
+                                    currentStreamId: stream.streamId)
+        }
     }
 
     // MARK: - Surf Overlay

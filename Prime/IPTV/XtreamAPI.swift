@@ -104,6 +104,14 @@ final class XtreamAPI {
 
     // MARK: - Live Streams
 
+    /// Whatever full-catalog snapshot is in memory, fresh or stale — for
+    /// instant feed-variant lookups in the live player (no network on tune).
+    func cachedCatalog() -> [XtreamStream] {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        return streamsCache[""]?.streams ?? []
+    }
+
     func getLiveStreams(categoryId: String? = nil) async throws -> [XtreamStream] {
         let cacheKey = categoryId ?? ""
         cacheLock.lock()

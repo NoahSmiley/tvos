@@ -181,7 +181,7 @@ final class LiveTVChannelCell: UICollectionViewCell {
         logoImageView.image = UIImage(systemName: "tv")
         logoImageView.tintColor = UIColor(white: 0.25, alpha: 1)
         gradientLayer.colors = [UIColor(white: 0.13, alpha: 1).cgColor, UIColor(white: 0.05, alpha: 1).cgColor]
-        applyFrames(ChannelStills.frames(for: stream.streamId), animated: false)
+        applyStill(ChannelStills.still(for: stream.streamId), animated: false)
 
         let iconStr = stream.streamIcon ?? ""
         let isGenericIcon = iconStr.lowercased().contains("/4k.png")
@@ -223,21 +223,10 @@ final class LiveTVChannelCell: UICollectionViewCell {
         }
     }
 
-    /// Live frames captured from the billboard preview of this channel —
-    /// one frame shows as a still, a burst loops like live television.
-    func applyFrames(_ frames: [UIImage], animated: Bool) {
-        backdropImageView.stopAnimating()
-        backdropImageView.animationImages = nil
-        if frames.count > 1 {
-            backdropImageView.image = frames[0]
-            backdropImageView.animationImages = frames
-            backdropImageView.animationDuration = Double(frames.count) * 0.7
-            backdropImageView.animationRepeatCount = 0
-            backdropImageView.startAnimating()
-        } else {
-            backdropImageView.image = frames.first
-        }
-        let target: CGFloat = frames.isEmpty ? 0 : 1
+    /// A live still captured from the billboard preview of this channel.
+    func applyStill(_ image: UIImage?, animated: Bool) {
+        backdropImageView.image = image
+        let target: CGFloat = image == nil ? 0 : 1
         if animated {
             UIView.animate(withDuration: 0.5, delay: 0, options: [.allowUserInteraction]) {
                 self.backdropImageView.alpha = target
@@ -275,8 +264,6 @@ final class LiveTVChannelCell: UICollectionViewCell {
         progressFraction = 0
         progressTrack.isHidden = true
         channelNameLabel.isHidden = true
-        backdropImageView.stopAnimating()
-        backdropImageView.animationImages = nil
         backdropImageView.image = nil
         backdropImageView.alpha = 0
         backdropDim.alpha = 0

@@ -3,7 +3,7 @@ import Foundation
 /// A guide entry with real dates — the app-facing program type. Replaces
 /// passing provider date STRINGS around (every consumer used to re-parse
 /// them through a DateFormatter).
-struct LiveProgram: Hashable {
+struct LiveProgram: Hashable, Codable {
     let title: String
     let desc: String?
     let start: Date

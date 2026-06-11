@@ -50,14 +50,37 @@ struct JellyfinItem: Codable, Hashable {
         return Int(ticks / 600_000_000)
     }
 
-    /// Short resolution badge ("4K" / "HD") derived from the primary video
-    /// stream's display title, for the premium card overlay. nil when unknown.
+    /// Resolution badge ("4K" / "1080p") computed from the video stream's
+    /// measured pixel dimensions — ffprobe's analysis of the actual file, not
+    /// a string match on the title. Title heuristic only as a last resort for
+    /// items the server hasn't probed.
     var qualityBadge: String? {
-        guard let video = mediaStreams?.first(where: { $0.type == "Video" }),
-              let title = video.displayTitle?.uppercased() else { return nil }
+        guard let video = mediaStreams?.first(where: { $0.type == "Video" }) else { return nil }
+        if let cls = video.resolutionClass { return cls }
+        guard let title = video.displayTitle?.uppercased() else { return nil }
         if title.contains("4K") || title.contains("2160") || title.contains("UHD") { return "4K" }
         if title.contains("1080") || title.contains("720") || title.contains("HD") { return "HD" }
         return nil
+    }
+
+    /// "DOLBY VISION" / "HDR10" chip for detail pages; nil for SDR (only
+    /// above-baseline formats earn a badge).
+    var dynamicRangeBadge: String? {
+        guard let range = mediaStreams?
+            .first(where: { $0.type == "Video" })?.dynamicRangeLabel,
+            range != "SDR" else { return nil }
+        return range
+    }
+
+    /// Quiet one-line tech read-out for the detail page: video + audio specs
+    /// from the server's ffprobe analysis.
+    var techSpecLine: String? {
+        guard let streams = mediaStreams else { return nil }
+        let video = streams.first(where: { $0.type == "Video" })?.videoSpecLine
+        let audio = (streams.first(where: { $0.type == "Audio" && ($0.isDefault ?? false) })
+                     ?? streams.first(where: { $0.type == "Audio" }))?.audioSpecLine
+        let parts = [video, audio].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: "   ·   ")
     }
 
     /// Minutes remaining for a partially-watched item, for "23 min left"

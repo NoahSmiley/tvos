@@ -1,0 +1,647 @@
+import UIKit
+import AVKit
+import CoreMedia
+
+// MARK: - Measured quality
+
+/// What the decoder is *actually* rendering — read from the AVPlayerItem's
+/// presentation size, track format descriptions, and access log. This is the
+/// ground truth the Quality panel shows: measured, never inferred from names
+/// or metadata.
+struct MeasuredQuality: Equatable {
+    var width = 0
+    var height = 0
+    var fps: Double = 0
+    var videoCodec: String?
+    var dynamicRange: String?
+    var bitDepth: Int?
+    /// Bitrate the stream declares for itself (playlist BANDWIDTH).
+    var indicatedMbps: Double = 0
+    /// Bytes-over-wire ÷ content seconds downloaded — the true delivered rate.
+    var deliveredMbps: Double = 0
+    var audioCodec: String?
+    var audioChannels = 0
+    var sampleRate = 0
+    var droppedFrames = 0
+
+    var hasVideo: Bool { width > 0 && height > 0 }
+
+    /// Resolution class from measured pixels. Width-first so scope-ratio
+    /// content (3840×1600) still reads as 4K.
+    var resolutionClass: String? {
+        guard hasVideo else { return nil }
+        if width >= 3200 || height >= 1800 { return "4K" }
+        if width >= 2400 || height >= 1320 { return "1440p" }
+        if width >= 1860 || height >= 1000 { return "1080p" }
+        if width >= 1260 || height >= 690 { return "720p" }
+        return "SD"
+    }
+
+    var channelLabel: String? {
+        switch audioChannels {
+        case 0: return nil
+        case 1: return "Mono"
+        case 2: return "2.0 Stereo"
+        case 6: return "5.1 Surround"
+        case 8: return "7.1 Surround"
+        default: return "\(audioChannels) ch"
+        }
+    }
+}
+
+// MARK: - Claimed quality
+
+/// What the source *says* it is — Jellyfin's ffprobe file analysis for VOD,
+/// or the channel's name tag for live TV. The panel reconciles this against
+/// the measurement and renders a verdict.
+struct ClaimedQuality {
+    /// Where the claim comes from, e.g. "Source file analysis" / "Channel label".
+    var sourceLabel: String
+    var width: Int?
+    var height: Int?
+    var resolutionClass: String?
+    var videoCodec: String?
+    var dynamicRange: String?
+    var mbps: Double?
+    var audioDescription: String?
+
+    var summary: String {
+        var parts: [String] = []
+        if let width, let height, width > 0 { parts.append("\(width) × \(height)") }
+        else if let resolutionClass { parts.append(resolutionClass) }
+        if let videoCodec { parts.append(videoCodec) }
+        if let dynamicRange, dynamicRange != "SDR" { parts.append(dynamicRange) }
+        if let mbps, mbps > 0 { parts.append(String(format: "%.1f Mb/s", mbps)) }
+        if let audioDescription { parts.append(audioDescription) }
+        return parts.isEmpty ? "No data" : parts.joined(separator: " · ")
+    }
+
+    /// File-analysis claim from Jellyfin's ffprobe data.
+    static func from(item: JellyfinItem) -> ClaimedQuality? {
+        guard let streams = item.mediaStreams else { return nil }
+        let video = streams.first(where: { $0.type == "Video" })
+        let audio = streams.first(where: { $0.type == "Audio" && ($0.isDefault ?? false) })
+                 ?? streams.first(where: { $0.type == "Audio" })
+        guard video != nil || audio != nil else { return nil }
+        return ClaimedQuality(
+            sourceLabel: "Source file analysis",
+            width: video?.width,
+            height: video?.height,
+            resolutionClass: video?.resolutionClass,
+            videoCodec: video?.codecLabel,
+            dynamicRange: video?.dynamicRangeLabel,
+            mbps: video?.bitRate.map { Double($0) / 1_000_000 },
+            audioDescription: audio?.audioSpecLine)
+    }
+
+    /// Name-tag claim for a live channel ("US| ESPN FHD" claims 1080p).
+    static func from(liveStreamName name: String) -> ClaimedQuality {
+        let (tag, _) = ChannelFeeds.qualityTag(for: name)
+        return ClaimedQuality(
+            sourceLabel: "Channel label",
+            width: nil, height: nil,
+            resolutionClass: tag,
+            videoCodec: nil, dynamicRange: nil, mbps: nil,
+            audioDescription: nil)
+    }
+}
+
+// MARK: - Live channel feeds
+
+/// Quality variants of one live channel — most providers carry the same
+/// channel as separate 4K/FHD/HD/SD streams. Grouped by ChannelNames.base.
+struct ChannelFeed {
+    let stream: XtreamStream
+    let label: String
+    let rank: Int
+}
+
+enum ChannelFeeds {
+
+    /// (label, sort rank) read from the raw provider name. Order of checks
+    /// matters: "FHD" contains "HD".
+    static func qualityTag(for name: String) -> (String, Int) {
+        let u = name.uppercased()
+        if u.contains("4K") || u.contains("UHD") || u.contains("2160") { return ("4K", 0) }
+        if u.contains("FHD") || u.contains("1080") { return ("FHD 1080p", 1) }
+        if u.contains("ᴴᴰ") || u.range(of: #"\bHD\b"#, options: .regularExpression) != nil
+            || u.contains("720") { return ("HD 720p", 2) }
+        if u.range(of: #"\bSD\b"#, options: .regularExpression) != nil
+            || u.contains("480") || u.contains("576") { return ("SD", 4) }
+        return ("Standard feed", 3)
+    }
+
+    /// All feeds of the same channel in the provider catalog, best first.
+    static func variants(of stream: XtreamStream, in catalog: [XtreamStream]) -> [ChannelFeed] {
+        let base = ChannelNames.base(stream.name).uppercased()
+        guard !base.isEmpty else { return [] }
+        var feeds = catalog
+            .filter { ChannelNames.base($0.name).uppercased() == base }
+            .map { s -> ChannelFeed in
+                let (label, rank) = qualityTag(for: s.name)
+                return ChannelFeed(stream: s, label: label, rank: rank)
+            }
+        if !feeds.contains(where: { $0.stream.streamId == stream.streamId }) {
+            let (label, rank) = qualityTag(for: stream.name)
+            feeds.append(ChannelFeed(stream: stream, label: label, rank: rank))
+        }
+        feeds.sort { ($0.rank, $0.stream.name) < ($1.rank, $1.stream.name) }
+        return feeds
+    }
+}
+
+// MARK: - Monitor
+
+/// Attaches to an AVPlayerItem and continuously measures what is actually
+/// being decoded and delivered. Fires `onUpdate` on the main thread whenever
+/// any measured value changes.
+final class StreamQualityMonitor {
+
+    private(set) var current = MeasuredQuality()
+    var onUpdate: ((MeasuredQuality) -> Void)?
+
+    private weak var item: AVPlayerItem?
+    private var sizeObserver: NSKeyValueObservation?
+    private var timer: Timer?
+
+    func attach(to item: AVPlayerItem) {
+        detach()
+        self.item = item
+        current = MeasuredQuality()
+
+        sizeObserver = item.observe(\.presentationSize, options: [.initial, .new]) { [weak self] item, _ in
+            let size = item.presentationSize
+            Task { @MainActor [weak self] in
+                guard let self, size.width > 0 else { return }
+                var q = self.current
+                q.width = Int(size.width.rounded())
+                q.height = Int(size.height.rounded())
+                self.publish(q)
+            }
+        }
+        timer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+            self?.sample()
+        }
+        timer?.tolerance = 0.5
+        sample()
+    }
+
+    func detach() {
+        sizeObserver?.invalidate()
+        sizeObserver = nil
+        timer?.invalidate()
+        timer = nil
+        item = nil
+    }
+
+    deinit {
+        sizeObserver?.invalidate()
+        timer?.invalidate()
+    }
+
+    private func publish(_ q: MeasuredQuality) {
+        guard q != current else { return }
+        current = q
+        onUpdate?(q)
+    }
+
+    private func sample() {
+        guard let item else { return }
+
+        var q = current
+        if let events = item.accessLog()?.events {
+            // Sum the whole log: per-event averages bounce around; the
+            // aggregate is the honest delivered rate.
+            var bytes: Int64 = 0
+            var seconds: Double = 0
+            for e in events {
+                if e.numberOfBytesTransferred > 0 { bytes += e.numberOfBytesTransferred }
+                if e.segmentsDownloadedDuration > 0 { seconds += e.segmentsDownloadedDuration }
+            }
+            if seconds > 1 { q.deliveredMbps = Double(bytes) * 8 / seconds / 1_000_000 }
+            if let last = events.last {
+                if last.indicatedBitrate > 0 { q.indicatedMbps = last.indicatedBitrate / 1_000_000 }
+                if last.numberOfDroppedVideoFrames >= 0 {
+                    q.droppedFrames = Int(last.numberOfDroppedVideoFrames)
+                }
+            }
+        }
+        publish(q)
+
+        for track in item.tracks {
+            guard let assetTrack = track.assetTrack else { continue }
+            let mediaType = assetTrack.mediaType
+            Task { [weak self] in
+                guard let self,
+                      let descs = try? await assetTrack.load(.formatDescriptions),
+                      let desc = descs.first else { return }
+                let fps = (try? await assetTrack.load(.nominalFrameRate)) ?? 0
+                await MainActor.run {
+                    guard self.item != nil else { return }
+                    var q = self.current
+                    if mediaType == .video {
+                        Self.absorbVideo(desc, fps: Double(fps), into: &q)
+                    } else if mediaType == .audio {
+                        Self.absorbAudio(desc, into: &q)
+                    }
+                    self.publish(q)
+                }
+            }
+        }
+    }
+
+    // MARK: Format-description decoding
+
+    private static func absorbVideo(_ desc: CMFormatDescription, fps: Double, into q: inout MeasuredQuality) {
+        q.videoCodec = videoCodecName(CMFormatDescriptionGetMediaSubType(desc))
+        if fps > 0 { q.fps = fps }
+
+        let isDolbyVision = q.videoCodec?.contains("Dolby Vision") == true
+        if let transfer = CMFormatDescriptionGetExtension(
+            desc, extensionKey: kCMFormatDescriptionExtension_TransferFunction) as? String {
+            if isDolbyVision {
+                q.dynamicRange = "Dolby Vision"
+            } else if transfer == (kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ as String) {
+                q.dynamicRange = "HDR10"
+            } else if transfer == (kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG as String) {
+                q.dynamicRange = "HLG"
+            } else {
+                q.dynamicRange = "SDR"
+            }
+        } else if isDolbyVision {
+            q.dynamicRange = "Dolby Vision"
+        }
+
+        if let bits = CMFormatDescriptionGetExtension(
+            desc, extensionKey: kCMFormatDescriptionExtension_BitsPerComponent) as? Int {
+            q.bitDepth = bits
+        }
+    }
+
+    private static func absorbAudio(_ desc: CMFormatDescription, into q: inout MeasuredQuality) {
+        q.audioCodec = audioCodecName(CMFormatDescriptionGetMediaSubType(desc))
+        if let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(desc)?.pointee {
+            if asbd.mSampleRate > 0 { q.sampleRate = Int(asbd.mSampleRate) }
+            if asbd.mChannelsPerFrame > 0 { q.audioChannels = Int(asbd.mChannelsPerFrame) }
+        }
+        if let layout = CMAudioFormatDescriptionGetChannelLayout(desc, sizeOut: nil)?.pointee {
+            let n = Int(AudioChannelLayoutTag_GetNumberOfChannels(layout.mChannelLayoutTag))
+            if n > q.audioChannels { q.audioChannels = n }
+        }
+    }
+
+    private static func fourCC(_ code: FourCharCode) -> String {
+        let bytes = [
+            UInt8((code >> 24) & 0xFF), UInt8((code >> 16) & 0xFF),
+            UInt8((code >> 8) & 0xFF), UInt8(code & 0xFF)
+        ]
+        return String(bytes: bytes, encoding: .ascii) ?? "????"
+    }
+
+    private static func videoCodecName(_ sub: FourCharCode) -> String {
+        switch fourCC(sub) {
+        case "hvc1", "hev1": return "HEVC"
+        case "avc1", "avc3": return "H.264"
+        case "dvh1", "dvhe": return "Dolby Vision (HEVC)"
+        case "av01": return "AV1"
+        case "mp4v": return "MPEG-4"
+        case "mp2v": return "MPEG-2"
+        default: return fourCC(sub).trimmingCharacters(in: .whitespaces).uppercased()
+        }
+    }
+
+    private static func audioCodecName(_ sub: FourCharCode) -> String {
+        switch fourCC(sub) {
+        case "aac ", "aach", "aacl": return "AAC"
+        case "ec-3", "ec+3": return "Dolby Digital+"
+        case "ac-3": return "Dolby Digital"
+        case "alac": return "Apple Lossless"
+        case "lpcm": return "PCM (uncompressed)"
+        case "flac": return "FLAC"
+        case ".mp3", "mp3 ": return "MP3"
+        case "opus": return "Opus"
+        default: return fourCC(sub).trimmingCharacters(in: .whitespaces).uppercased()
+        }
+    }
+}
+
+// MARK: - Quality info panel
+
+/// "Quality" tab in the player's swipe-down info panel. Three columns —
+/// VIDEO / AUDIO / DELIVERY — all from live decoder measurements, with the
+/// source claim and a reconciliation verdict underneath.
+final class QualityInfoViewController: UIViewController {
+
+    private var claimed: ClaimedQuality?
+    private var measured = MeasuredQuality()
+
+    private let resolutionValue = QualityRow("Resolution")
+    private let frameRateValue = QualityRow("Frame rate")
+    private let codecValue = QualityRow("Codec")
+    private let rangeValue = QualityRow("Dynamic range")
+    private let audioFormatValue = QualityRow("Format")
+    private let audioChannelsValue = QualityRow("Channels")
+    private let sampleRateValue = QualityRow("Sample rate")
+    private let declaredValue = QualityRow("Stream declares")
+    private let deliveredValue = QualityRow("Delivered (measured)")
+    private let droppedValue = QualityRow("Dropped frames")
+    private let claimLabel = UILabel()
+    private let verdictDot = UIView()
+    private let verdictLabel = UILabel()
+
+    init(claimed: ClaimedQuality?) {
+        self.claimed = claimed
+        super.init(nibName: nil, bundle: nil)
+        title = "Quality"
+        preferredContentSize = CGSize(width: 0, height: 420)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+
+        let columns = UIStackView(arrangedSubviews: [
+            makeColumn("Video", rows: [resolutionValue, frameRateValue, codecValue, rangeValue]),
+            makeColumn("Audio", rows: [audioFormatValue, audioChannelsValue, sampleRateValue]),
+            makeColumn("Delivery", rows: [declaredValue, deliveredValue, droppedValue])
+        ])
+        columns.axis = .horizontal
+        columns.distribution = .fillEqually
+        columns.spacing = 48
+        columns.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(columns)
+
+        claimLabel.font = AppTheme.font(20)
+        claimLabel.textColor = UIColor(white: 0.55, alpha: 1)
+        claimLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(claimLabel)
+
+        verdictDot.layer.cornerRadius = 7
+        verdictDot.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(verdictDot)
+
+        verdictLabel.font = AppTheme.font(24, weight: .semibold)
+        verdictLabel.textColor = .white
+        verdictLabel.numberOfLines = 2
+        verdictLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(verdictLabel)
+
+        NSLayoutConstraint.activate([
+            columns.topAnchor.constraint(equalTo: view.topAnchor, constant: 24),
+            columns.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 80),
+            columns.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -80),
+
+            claimLabel.topAnchor.constraint(equalTo: columns.bottomAnchor, constant: 28),
+            claimLabel.leadingAnchor.constraint(equalTo: columns.leadingAnchor),
+
+            verdictDot.centerYAnchor.constraint(equalTo: verdictLabel.centerYAnchor),
+            verdictDot.leadingAnchor.constraint(equalTo: columns.leadingAnchor),
+            verdictDot.widthAnchor.constraint(equalToConstant: 14),
+            verdictDot.heightAnchor.constraint(equalToConstant: 14),
+
+            verdictLabel.topAnchor.constraint(equalTo: claimLabel.bottomAnchor, constant: 12),
+            verdictLabel.leadingAnchor.constraint(equalTo: verdictDot.trailingAnchor, constant: 14),
+            verdictLabel.trailingAnchor.constraint(equalTo: columns.trailingAnchor)
+        ])
+
+        render()
+    }
+
+    func update(claimed: ClaimedQuality?) {
+        self.claimed = claimed
+        if isViewLoaded { render() }
+    }
+
+    func apply(_ measured: MeasuredQuality) {
+        self.measured = measured
+        if isViewLoaded { render() }
+    }
+
+    private func render() {
+        let q = measured
+        if q.hasVideo {
+            var res = "\(q.width) × \(q.height)"
+            if let cls = q.resolutionClass { res += "  (\(cls))" }
+            resolutionValue.set(res)
+        } else {
+            resolutionValue.set("Measuring…")
+        }
+        frameRateValue.set(q.fps > 0 ? String(format: "%.5g fps", q.fps) : "—")
+        var codec = q.videoCodec ?? "—"
+        if let bits = q.bitDepth { codec += " · \(bits)-bit" }
+        codecValue.set(codec)
+        rangeValue.set(q.dynamicRange ?? "—")
+
+        audioFormatValue.set(q.audioCodec ?? "Measuring…")
+        audioChannelsValue.set(q.channelLabel ?? "—")
+        sampleRateValue.set(q.sampleRate > 0 ? String(format: "%.4g kHz", Double(q.sampleRate) / 1000) : "—")
+
+        declaredValue.set(q.indicatedMbps > 0 ? String(format: "%.1f Mb/s", q.indicatedMbps) : "—")
+        deliveredValue.set(q.deliveredMbps > 0 ? String(format: "%.1f Mb/s", q.deliveredMbps) : "Measuring…")
+        droppedValue.set("\(q.droppedFrames)")
+
+        if let claimed {
+            claimLabel.text = "\(claimed.sourceLabel):  \(claimed.summary)"
+        } else {
+            claimLabel.text = nil
+        }
+
+        let (text, color) = verdict()
+        verdictLabel.text = text
+        verdictDot.backgroundColor = color
+    }
+
+    /// The reconciliation: measured pixels vs the source claim. Verified
+    /// means the decoder itself confirms the numbers — not a guess.
+    private func verdict() -> (String, UIColor) {
+        let gray = UIColor(white: 0.45, alpha: 1)
+        let green = UIColor(red: 0.22, green: 0.82, blue: 0.46, alpha: 1)
+        let amber = UIColor(red: 0.98, green: 0.72, blue: 0.18, alpha: 1)
+
+        guard measured.hasVideo else {
+            return ("Measuring — values appear within a few seconds of playback.", gray)
+        }
+        let m = measured
+
+        // VOD: exact pixel reconciliation against the file analysis.
+        if let claimed, let cw = claimed.width, let ch = claimed.height, cw > 0 {
+            if m.width >= Int(Double(cw) * 0.98) {
+                var note = "Verified original quality — decoding \(m.width) × \(m.height)"
+                if let codec = claimed.videoCodec, let mCodec = m.videoCodec,
+                   mCodec.localizedCaseInsensitiveContains(codec) || codec.localizedCaseInsensitiveContains(mCodec) {
+                    note += ", codec matches the source file"
+                }
+                return (note + ".", green)
+            }
+            return ("Reduced from source — decoding \(m.width) × \(m.height), file is \(cw) × \(ch). " +
+                    "The server is re-encoding (remote quality cap).", amber)
+        }
+
+        // Live: reconcile against the channel's label.
+        if let claimedClass = claimed?.resolutionClass, let measuredClass = m.resolutionClass {
+            let match: Bool
+            switch claimedClass {
+            case "4K": match = m.width >= 3200
+            case "FHD 1080p": match = m.width >= 1860
+            case "HD 720p": match = m.width >= 1260
+            default: match = true
+            }
+            if match {
+                return ("Feed verified — labeled \(claimedClass), decoder confirms \(m.width) × \(m.height).", green)
+            }
+            return ("Label mismatch — channel claims \(claimedClass), actually \(m.width) × \(m.height) (\(measuredClass)). " +
+                    "Try another feed from the Feeds tab.", amber)
+        }
+
+        return ("Verified by decoder — \(m.width) × \(m.height).", green)
+    }
+
+    private func makeColumn(_ header: String, rows: [QualityRow]) -> UIView {
+        let title = UILabel()
+        title.text = header.uppercased()
+        title.font = AppTheme.font(18, weight: .bold)
+        title.textColor = UIColor(white: 0.45, alpha: 1)
+        let attr = NSAttributedString(string: header.uppercased(), attributes: [
+            .font: AppTheme.font(18, weight: .bold),
+            .foregroundColor: UIColor(white: 0.45, alpha: 1),
+            .kern: 2.2
+        ])
+        title.attributedText = attr
+
+        let stack = UIStackView(arrangedSubviews: [title] + rows)
+        stack.axis = .vertical
+        stack.spacing = 14
+        stack.setCustomSpacing(20, after: title)
+        return stack
+    }
+}
+
+/// One "label  value" line in the Quality panel.
+final class QualityRow: UIStackView {
+    private let valueLabel = UILabel()
+
+    init(_ label: String) {
+        super.init(frame: .zero)
+        axis = .horizontal
+        spacing = 12
+
+        let name = UILabel()
+        name.text = label
+        name.font = AppTheme.font(21)
+        name.textColor = UIColor(white: 0.55, alpha: 1)
+        name.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        addArrangedSubview(name)
+
+        valueLabel.font = AppTheme.font(21, weight: .semibold)
+        valueLabel.textColor = .white
+        valueLabel.textAlignment = .right
+        valueLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        addArrangedSubview(valueLabel)
+    }
+
+    required init(coder: NSCoder) { fatalError() }
+
+    func set(_ text: String) { valueLabel.text = text }
+}
+
+// MARK: - Feeds panel (live TV)
+
+/// "Feeds" tab in the live player's info panel — every quality variant the
+/// provider carries for the current channel. Selecting one retunes; the
+/// Quality tab then re-verifies the new feed's real numbers.
+final class FeedsInfoViewController: UIViewController {
+
+    private var feeds: [ChannelFeed] = []
+    private var currentStreamId: Int
+    var onPick: ((ChannelFeed) -> Void)?
+
+    private let stack = UIStackView()
+    private let emptyLabel = UILabel()
+
+    init(currentStreamId: Int) {
+        self.currentStreamId = currentStreamId
+        super.init(nibName: nil, bundle: nil)
+        title = "Feeds"
+        preferredContentSize = CGSize(width: 0, height: 420)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+
+        stack.axis = .vertical
+        stack.spacing = 14
+        stack.alignment = .leading
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(stack)
+
+        emptyLabel.text = "No alternate feeds found for this channel."
+        emptyLabel.font = AppTheme.font(22)
+        emptyLabel.textColor = UIColor(white: 0.5, alpha: 1)
+
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: view.topAnchor, constant: 24),
+            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 80),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -80)
+        ])
+
+        rebuild()
+    }
+
+    func update(feeds: [ChannelFeed], currentStreamId: Int) {
+        self.feeds = feeds
+        self.currentStreamId = currentStreamId
+        if isViewLoaded { rebuild() }
+    }
+
+    private func rebuild() {
+        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        guard !feeds.isEmpty else {
+            stack.addArrangedSubview(emptyLabel)
+            return
+        }
+        for feed in feeds.prefix(6) {
+            stack.addArrangedSubview(makeButton(feed))
+        }
+    }
+
+    private func makeButton(_ feed: ChannelFeed) -> UIButton {
+        let isCurrent = feed.stream.streamId == currentStreamId
+        var config = UIButton.Configuration.plain()
+
+        let text = NSMutableAttributedString(string: feed.label, attributes: [
+            .font: AppTheme.font(24, weight: .semibold),
+            .foregroundColor: UIColor.white
+        ])
+        text.append(NSAttributedString(string: "   \(feed.stream.name)", attributes: [
+            .font: AppTheme.font(19),
+            .foregroundColor: UIColor(white: 0.5, alpha: 1)
+        ]))
+        if isCurrent {
+            text.append(NSAttributedString(string: "   ● PLAYING", attributes: [
+                .font: AppTheme.font(15, weight: .bold),
+                .foregroundColor: AppTheme.liveRed,
+                .kern: 1.2
+            ]))
+        }
+        config.attributedTitle = AttributedString(text)
+        config.background.backgroundColor = UIColor(white: 0.09, alpha: 1)
+        config.background.cornerRadius = 12
+        config.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 22, bottom: 14, trailing: 22)
+
+        let button = UIButton(configuration: config)
+        button.configurationUpdateHandler = { btn in
+            guard var c = btn.configuration else { return }
+            c.background.backgroundColor = btn.isFocused ? UIColor(white: 0.2, alpha: 1)
+                                                         : UIColor(white: 0.09, alpha: 1)
+            btn.configuration = c
+        }
+        button.addAction(UIAction { [weak self] _ in
+            guard !isCurrent else { return }
+            self?.onPick?(feed)
+        }, for: .primaryActionTriggered)
+        return button
+    }
+}

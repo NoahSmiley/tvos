@@ -89,6 +89,11 @@ final class PlayerViewController: AVPlayerViewController {
         self.infoItem = item
     }
 
+    /// Live decoder measurements feeding the Quality info tab — the
+    /// resolution/codec/bitrate readout is verified, not echoed metadata.
+    private let qualityMonitor = StreamQualityMonitor()
+    private var qualityPanel: QualityInfoViewController?
+
     override func viewDidLoad() {
         super.viewDidLoad()
         setupPlayer()
@@ -167,6 +172,14 @@ final class PlayerViewController: AVPlayerViewController {
         player = avPlayer
 
         playerItem.externalMetadata = buildMetadata()
+
+        // Quality tab: file analysis (claim) reconciled against what the
+        // decoder actually renders (measurement).
+        let panel = QualityInfoViewController(claimed: infoItem.flatMap { ClaimedQuality.from(item: $0) })
+        qualityPanel = panel
+        qualityMonitor.onUpdate = { [weak panel] measured in panel?.apply(measured) }
+        qualityMonitor.attach(to: playerItem)
+        customInfoViewControllers = [panel]
 
         // Artwork loads async; append it to the info panel when it lands.
         if let info = infoItem {
@@ -255,6 +268,7 @@ final class PlayerViewController: AVPlayerViewController {
         positionTimer?.invalidate()
         positionTimer = nil
         statusObserver?.invalidate()
+        qualityMonitor.detach()
         player?.pause()
 
         guard !didReportStop else { return }

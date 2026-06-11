@@ -383,6 +383,7 @@ final class DetailViewController: UIViewController {
         if let year = item.productionYear { addMeta(to: metaStack, text: "\(year)") }
         if let rating = item.officialRating { metaStack.addArrangedSubview(Self.metaChip(rating)) }
         if let badge = item.qualityBadge { metaStack.addArrangedSubview(Self.metaChip(badge)) }
+        if let range = item.dynamicRangeBadge { metaStack.addArrangedSubview(Self.metaChip(range.uppercased())) }
         if let mins = item.runtimeMinutes, mins > 0 { addMeta(to: metaStack, text: "\(mins) min") }
         if let score = item.communityRating {
             let s = UIStackView()
@@ -419,6 +420,22 @@ final class DetailViewController: UIViewController {
 
         contentStack.addArrangedSubview(metaStack)
         editorialCascadeViews.append(metaStack)
+
+        // Tech specs — the server's ffprobe analysis of the actual file
+        // (codec, bit depth, dynamic range, bitrate, audio). Quiet small
+        // type; the player's Quality panel verifies these live.
+        if let specs = item.techSpecLine {
+            let specLabel = UILabel()
+            specLabel.attributedText = NSAttributedString(string: specs.uppercased(), attributes: [
+                .font: AppTheme.font(16, weight: .semibold),
+                .foregroundColor: UIColor(white: 0.42, alpha: 1),
+                .kern: 1.4
+            ])
+            specLabel.numberOfLines = 1
+            contentStack.addArrangedSubview(specLabel)
+            contentStack.setCustomSpacing(14, after: metaStack)
+            editorialCascadeViews.append(specLabel)
+        }
 
         // Actions
         let buttonStack = UIStackView()

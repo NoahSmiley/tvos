@@ -64,6 +64,9 @@ final class LiveTVViewController: UIViewController {
         if let favoritesObserver {
             NotificationCenter.default.removeObserver(favoritesObserver)
         }
+        if let epgObserver {
+            NotificationCenter.default.removeObserver(epgObserver)
+        }
     }
 
     private var stillObserver: NSObjectProtocol?
@@ -94,7 +97,13 @@ final class LiveTVViewController: UIViewController {
         favoritesObserver = NotificationCenter.default.addObserver(
             forName: .liveFavoritesChanged, object: nil, queue: .main
         ) { [weak self] _ in self?.refreshFavoritesRow() }
+
+        epgObserver = NotificationCenter.default.addObserver(
+            forName: .epgRefreshed, object: nil, queue: .main
+        ) { [weak self] _ in self?.applyGuideToPage() }
     }
+
+    private var epgObserver: NSObjectProtocol?
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
@@ -236,18 +245,6 @@ final class LiveTVViewController: UIViewController {
         hero.onStartOver = { [weak self] streamId, program in
             guard let self, let stream = self.resolveStream(streamId) else { return }
             self.playTimeshift(stream, program: program)
-        }
-        // Idle harvest targets: on-screen cards without fresh flipbooks,
-        // shelf order (My Channels first).
-        hero.harvestCandidates = { [weak self] in
-            guard let self else { return [] }
-            var ids: [Int] = []
-            let rows = [self.favoritesRow, self.recentsRow].compactMap { $0 } + self.sectionRows
-            for row in rows where !row.isHidden {
-                ids.append(contentsOf: row.visibleStreamIds())
-            }
-            var seen = Set<Int>()
-            return ids.filter { seen.insert($0).inserted && ChannelStills.frames(for: $0).count < 6 }
         }
         contentStack.addArrangedSubview(hero)
         contentStack.setCustomSpacing(40, after: headerRow)
@@ -686,18 +683,27 @@ final class LiveTVViewController: UIViewController {
 
             if ok {
                 self.applyGuideToPage()
-            } else {
-                // Provider doesn't serve xmltv (or it's down): fall back to
-                // the per-channel path, gently, and feed results into the
-                // same store.
-                Log.error(.liveTV, "xmltv unavailable — falling back to per-channel EPG")
-                var streamIds: [Int] = []
-                var seen = Set<Int>()
-                for id in self.recentChannelIds where seen.insert(id).inserted { streamIds.append(id) }
-                for stream in allStreams where seen.insert(stream.streamId).inserted {
-                    streamIds.append(stream.streamId)
+            }
+
+            // Sweep the per-channel path whenever coverage is thin — the
+            // store can answer "true" from a partial disk snapshot (e.g. one
+            // saved mid-403-storm), and channels it misses would otherwise
+            // sit program-less until the next full xmltv succeeds.
+            var missing: [Int] = []
+            var seen = Set<Int>()
+            for id in self.recentChannelIds where seen.insert(id).inserted {
+                if EPGStore.shared.current(forStream: id) == nil { missing.append(id) }
+            }
+            for stream in allStreams where seen.insert(stream.streamId).inserted {
+                if EPGStore.shared.current(forStream: stream.streamId) == nil {
+                    missing.append(stream.streamId)
                 }
-                await XtreamAPI.shared.fetchCurrentPrograms(streamIds: streamIds) { [weak self] delta in
+            }
+            let coverage = seen.isEmpty ? 1 : Double(seen.count - missing.count) / Double(seen.count)
+            if !ok || coverage < 0.5 {
+                if !ok { Log.error(.liveTV, "xmltv unavailable — falling back to per-channel EPG") }
+                else { Log.info(.liveTV, "EPG coverage \(Int(coverage * 100))% — sweeping per-channel fallback") }
+                await XtreamAPI.shared.fetchCurrentPrograms(streamIds: missing.isEmpty ? Array(seen) : missing) { [weak self] delta in
                     for (id, entry) in delta {
                         EPGStore.shared.mergeFallback(streamId: id, entries: [entry])
                     }

@@ -22,6 +22,7 @@ final class EPGStore {
     private let refreshTTL: TimeInterval = 6 * 60 * 60
     private let lock = NSLock()
     private var inflight: Task<Bool, Never>?
+    private var diskLoaded = false
 
     // MARK: - Registration
 
@@ -41,15 +42,48 @@ final class EPGStore {
 
     // MARK: - Refresh
 
-    /// Fetches and parses the guide if stale. Concurrent callers share one
-    /// fetch. Returns true when guide data is available (fresh or cached).
+    /// Guide data with stale-while-revalidate semantics: persisted data
+    /// returns INSTANTLY (the 88MB dump used to re-download on every app
+    /// launch because freshness only lived in memory — the whole page felt
+    /// sluggish for a minute after every open). A background refresh runs
+    /// when stale and announces itself via `.epgRefreshed`.
     @discardableResult
     func ensureFresh() async -> Bool {
+        await loadDiskIfNeeded()
+
         lock.lock()
-        if let lastRefresh, Date().timeIntervalSince(lastRefresh) < refreshTTL, !byChannelId.isEmpty {
-            lock.unlock()
+        let fresh = lastRefresh.map { Date().timeIntervalSince($0) < refreshTTL } ?? false
+        let hasAny = !byChannelId.isEmpty || !byStream.isEmpty
+        lock.unlock()
+
+        if fresh, hasAny { return true }
+
+        if hasAny {
+            // Serve stale immediately; refresh quietly behind it.
+            kickBackgroundRefresh()
             return true
         }
+        // Nothing at all: the caller genuinely has to wait.
+        return await sharedRefresh()
+    }
+
+    private func kickBackgroundRefresh() {
+        lock.lock()
+        let alreadyRunning = inflight != nil
+        lock.unlock()
+        guard !alreadyRunning else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            if await self.sharedRefresh() {
+                await MainActor.run {
+                    NotificationCenter.default.post(name: .epgRefreshed, object: nil)
+                }
+            }
+        }
+    }
+
+    private func sharedRefresh() async -> Bool {
+        lock.lock()
         if let inflight {
             lock.unlock()
             return await inflight.value
@@ -63,6 +97,92 @@ final class EPGStore {
         inflight = nil
         lock.unlock()
         return result
+    }
+
+    // MARK: - Disk persistence
+
+    private struct DiskCache: Codable {
+        let byChannelId: [String: [LiveProgram]]
+        let byStream: [Int: [LiveProgram]]
+        let savedAt: Date
+        /// True when sourced from a full xmltv refresh. Fallback-sourced
+        /// saves render instantly at launch but never satisfy the TTL, so a
+        /// real refresh still runs in the background.
+        var complete: Bool? = true
+    }
+
+    private static var diskURL: URL? {
+        guard let dir = FileManager.default.urls(for: .applicationSupportDirectory,
+                                                 in: .userDomainMask).first else { return nil }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("epg-cache.json")
+    }
+
+    private func loadDiskIfNeeded() async {
+        lock.lock()
+        let needed = !diskLoaded
+        diskLoaded = true
+        lock.unlock()
+        guard needed, let url = Self.diskURL else { return }
+
+        let loaded = await Task.detached(priority: .userInitiated) { () -> DiskCache? in
+            guard let data = try? Data(contentsOf: url) else { return nil }
+            return try? JSONDecoder().decode(DiskCache.self, from: data)
+        }.value
+        guard let loaded else { return }
+
+        lock.lock()
+        if byChannelId.isEmpty { byChannelId = loaded.byChannelId }
+        for (id, programs) in loaded.byStream where byStream[id] == nil {
+            byStream[id] = programs
+        }
+        // Re-resolve registrations that happened before the disk load.
+        for (streamId, cid) in streamToChannelId where byStream[streamId] == nil {
+            if let programs = byChannelId[cid] { byStream[streamId] = programs }
+        }
+        if lastRefresh == nil, loaded.complete ?? true { lastRefresh = loaded.savedAt }
+        lock.unlock()
+    }
+
+    /// Persists a trimmed window (−6h…+36h) — a few MB, decoded in
+    /// milliseconds at next launch.
+    /// Debounced save for the per-channel fallback path — batches arrive
+    /// continuously while the sweep runs; one write 5s after the last merge.
+    private var saveDebounce: Task<Void, Never>?
+
+    private func scheduleSave() {
+        saveDebounce?.cancel()
+        saveDebounce = Task.detached(priority: .utility) { [weak self] in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.saveToDisk()
+        }
+    }
+
+    private func saveToDisk() {
+        guard let url = Self.diskURL else { return }
+        lock.lock()
+        let channelSnapshot = byChannelId
+        let streamSnapshot = byStream
+        let complete = lastRefresh != nil
+        let stamp = lastRefresh ?? Date()
+        lock.unlock()
+
+        Task.detached(priority: .utility) {
+            let lower = Date().addingTimeInterval(-6 * 3600)
+            let upper = Date().addingTimeInterval(36 * 3600)
+            func trim(_ programs: [LiveProgram]) -> [LiveProgram] {
+                programs.filter { $0.end > lower && $0.start < upper }
+            }
+            let cache = DiskCache(
+                byChannelId: channelSnapshot.mapValues(trim).filter { !$0.value.isEmpty },
+                byStream: streamSnapshot.mapValues(trim).filter { !$0.value.isEmpty },
+                savedAt: stamp,
+                complete: complete)
+            if let data = try? JSONEncoder().encode(cache) {
+                try? data.write(to: url, options: .atomic)
+            }
+        }
     }
 
     private func refresh() async -> Bool {
@@ -123,6 +243,7 @@ final class EPGStore {
             let programs = parsed.values.reduce(0) { $0 + $1.count }
             lock.unlock()
             Log.info(.xtream, "xmltv: \(programs) programs across \(channels) channels")
+            saveToDisk()
             return true
         } catch {
             Log.error(.xtream, "xmltv fetch failed: \(error)")
@@ -184,6 +305,7 @@ final class EPGStore {
         lock.lock()
         byStream[streamId] = programs
         lock.unlock()
+        scheduleSave()
     }
 
     // MARK: - Lookup
