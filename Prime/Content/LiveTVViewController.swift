@@ -37,6 +37,9 @@ final class LiveTVViewController: UIViewController {
     private var recentsRow: LiveTVRowView?
     private var sectionRows: [LiveTVRowView] = []
     private var eventsRow: LiveTVRowView?
+    private var recordingsRow: LiveTVRowView?
+    private var shownRecordings: [DVRRecording] = []
+    private var dvrObserver: NSObjectProtocol?
     #if DEBUG
     private var bootPlayFired = false
     #endif
@@ -108,6 +111,10 @@ final class LiveTVViewController: UIViewController {
         epgObserver = NotificationCenter.default.addObserver(
             forName: .epgRefreshed, object: nil, queue: .main
         ) { [weak self] _ in self?.applyGuideToPage() }
+
+        dvrObserver = NotificationCenter.default.addObserver(
+            forName: .dvrChanged, object: nil, queue: .main
+        ) { [weak self] _ in self?.refreshRecordingsRow() }
     }
 
     private var epgObserver: NSObjectProtocol?
@@ -118,6 +125,12 @@ final class LiveTVViewController: UIViewController {
             needsRecentsRefresh = false
             refreshRecentsRow()
         }
+    }
+
+    /// Landing on Live TV puts the cursor on the billboard's Watch button,
+    /// not the toolbar — the hero is the page's center of gravity.
+    override var preferredFocusEnvironments: [UIFocusEnvironment] {
+        hero.isHidden ? super.preferredFocusEnvironments : [hero]
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -610,6 +623,12 @@ final class LiveTVViewController: UIViewController {
         recentsRow = recents
         refreshRecentsRow()
 
+        let recordings = makeRow(title: "Recordings")
+        contentStack.addArrangedSubview(recordings)
+        sectionViews.append(recordings)
+        recordingsRow = recordings
+        refreshRecordingsRow()
+
         let events = makeRow(title: "Live Events")
         contentStack.addArrangedSubview(events)
         sectionViews.append(events)
@@ -678,6 +697,10 @@ final class LiveTVViewController: UIViewController {
     /// Watch Live / Start Over / My Channels — Apple's canonical live action
     /// set, minus Record.
     private func presentChannelMenu(for stream: XtreamStream) {
+        if stream.streamId <= -1000, let rec = recording(forStub: stream.streamId) {
+            presentRecordingMenu(rec)
+            return
+        }
         let cleanName = ChannelNames.clean(stream.name)
         let sheet = UIAlertController(title: cleanName, message: nil, preferredStyle: .actionSheet)
 
@@ -688,6 +711,13 @@ final class LiveTVViewController: UIViewController {
         if stream.hasArchive, let program = EPGStore.shared.current(forStream: stream.streamId) {
             sheet.addAction(UIAlertAction(title: "Start Over — \(program.title)", style: .default) { [weak self] _ in
                 self?.playTimeshift(stream, program: program)
+            })
+            let recorded = DVRStore.isRecorded(streamId: stream.streamId, start: program.start)
+            sheet.addAction(UIAlertAction(
+                title: recorded ? "Recorded — \(program.title)" : "Record — \(program.title)",
+                style: .default
+            ) { _ in
+                if !recorded { DVRStore.add(stream: stream, program: program) }
             })
         }
 
@@ -985,6 +1015,11 @@ final class LiveTVViewController: UIViewController {
     }
 
     private func playStream(_ stream: XtreamStream) {
+        // Recordings shelf stubs carry negative ids — route to the DVR.
+        if stream.streamId <= -1000, let rec = recording(forStub: stream.streamId) {
+            openRecording(rec)
+            return
+        }
         // Auto-best: tune the user's saved feed for this channel, or the
         // best-quality variant the provider carries (4K > FHD > HD > SD).
         let resolved = ChannelFeedPreference.resolve(stream, catalog: XtreamAPI.shared.cachedCatalog())
@@ -1022,6 +1057,76 @@ final class LiveTVViewController: UIViewController {
                     fallbackIcon: fallbackIcons[last.streamId])
         hero.setOnscreen(true)
         refreshRecentsRow()
+    }
+
+    /// Virtual-DVR shelf. Each recording is a stub stream whose negative
+    /// id indexes back into shownRecordings; playback goes through the
+    /// provider's catch-up archive.
+    private func refreshRecordingsRow() {
+        guard let row = recordingsRow else { return }
+        shownRecordings = DVRStore.all()
+        let stubs = shownRecordings.enumerated().map { index, rec in
+            XtreamStream(name: rec.channelName, streamId: -(index + 1000),
+                         streamIcon: rec.streamIcon, categoryId: nil,
+                         epgChannelId: nil, tvArchive: 1, tvArchiveDuration: nil)
+        }
+        row.setStreams(stubs, fallbackIcons: fallbackIcons, names: { [weak self] stub in
+            guard let self, let rec = self.recording(forStub: stub.streamId) else { return stub.name }
+            return "\(rec.title) · \(rec.stateLabel)"
+        })
+        row.isHidden = stubs.isEmpty
+    }
+
+    private func recording(forStub stubId: Int) -> DVRRecording? {
+        let index = -stubId - 1000
+        guard shownRecordings.indices.contains(index) else { return nil }
+        return shownRecordings[index]
+    }
+
+    /// Plays or manages a recording depending on its state.
+    private func openRecording(_ rec: DVRRecording) {
+        let program = LiveProgram(title: rec.title, desc: rec.desc, start: rec.start, end: rec.end)
+        let stub = XtreamStream(name: rec.channelName, streamId: rec.streamId,
+                                streamIcon: rec.streamIcon, categoryId: nil,
+                                epgChannelId: nil, tvArchive: 1, tvArchiveDuration: nil)
+        switch rec.state {
+        case .available, .recording:
+            playTimeshift(stub, program: program)
+        case .scheduled:
+            let alert = UIAlertController(
+                title: rec.title,
+                message: "Scheduled — airs \(XtreamAPI.epgDisplayFormatter.string(from: rec.start)). It becomes watchable the moment it starts.",
+                preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "Remove Recording", style: .destructive) { _ in
+                DVRStore.remove(rec)
+            })
+            alert.addAction(UIAlertAction(title: "OK", style: .cancel))
+            present(alert, animated: true)
+        case .expired:
+            let alert = UIAlertController(
+                title: rec.title,
+                message: "This aired more than \(rec.archiveDays) days ago and has left the channel's archive.",
+                preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "Remove", style: .destructive) { _ in
+                DVRStore.remove(rec)
+            })
+            alert.addAction(UIAlertAction(title: "Keep", style: .cancel))
+            present(alert, animated: true)
+        }
+    }
+
+    private func presentRecordingMenu(_ rec: DVRRecording) {
+        let sheet = UIAlertController(title: rec.title, message: nil, preferredStyle: .actionSheet)
+        if rec.state == .available || rec.state == .recording {
+            sheet.addAction(UIAlertAction(title: "Play", style: .default) { [weak self] _ in
+                self?.openRecording(rec)
+            })
+        }
+        sheet.addAction(UIAlertAction(title: "Delete Recording", style: .destructive) { _ in
+            DVRStore.remove(rec)
+        })
+        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        present(sheet, animated: true)
     }
 
     /// Live Events shelf: searchable by raw name and parsed title, hidden

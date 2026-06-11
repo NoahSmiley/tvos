@@ -274,6 +274,17 @@ final class LiveTVPlayerViewController: UIViewController {
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         for press in presses {
             if press.type == .menu {
+                if scrubBase != nil || abs(pendingScrub) > 1 {
+                    // Cancel a half-made scrub: resume where you were.
+                    pendingScrub = 0
+                    scrubBase = nil
+                    scanTimer?.invalidate()
+                    glideActive = false
+                    player?.play()
+                    refreshControlBar()
+                    scheduleSurfHide()
+                    return
+                }
                 if isPanelVisible { hidePanel() }
                 else { dismiss(animated: true) }
                 return
@@ -287,8 +298,7 @@ final class LiveTVPlayerViewController: UIViewController {
                 return
             }
             if press.type == .select, scrubberFocused {
-                if abs(pendingScrub) > 2 { commitScrub() }
-                else { playPausePressed() }
+                playPausePressed()
                 return
             }
             if press.type == .leftArrow || press.type == .rightArrow,
@@ -680,6 +690,21 @@ final class LiveTVPlayerViewController: UIViewController {
     /// Chips toggle their own sheet: same chip closes, another switches.
     private var visiblePanelChip: FocusableButton?
 
+    /// Record the program on screen into the virtual DVR (provider
+    /// catch-up backed) — the half-hour clock block stands in when the
+    /// guide has no data.
+    @objc private func recordChipTapped() {
+        guard let item = player?.currentItem else { return }
+        let watching = Date().addingTimeInterval(-stableBehindLive(item: item))
+        guard let program = currentEPGProgram() ?? Self.clockBlockProgram(at: watching) else { return }
+        if DVRStore.isRecorded(streamId: currentStream.streamId, start: program.start) {
+            showPill("  ALREADY RECORDED  ")
+            return
+        }
+        DVRStore.add(stream: currentStream, program: program)
+        showPill("  RECORDED · \(program.title.isEmpty ? "THIS BLOCK" : program.title.uppercased())  ")
+    }
+
     @objc private func qualityChipTapped() { toggleChipPanel(qualityChip) { self.showQualityTab() } }
     @objc private func feedsChipTapped() { toggleChipPanel(feedsChip) { self.showFeedsTab() } }
     @objc private func tracksChipTapped() { toggleChipPanel(tracksChip) { self.showTracksTab() } }
@@ -859,6 +884,7 @@ final class LiveTVPlayerViewController: UIViewController {
     private let qualityChip = FocusableButton()
     private let feedsChip = FocusableButton()
     private let tracksChip = FocusableButton()
+    private let recordChip = FocusableButton()
 
     private var chipsFocused: Bool {
         currentFocusView?.isDescendant(of: chipsRow) ?? false
@@ -1008,12 +1034,16 @@ final class LiveTVPlayerViewController: UIViewController {
         qualityChip.addTarget(self, action: #selector(qualityChipTapped), for: .primaryActionTriggered)
         feedsChip.addTarget(self, action: #selector(feedsChipTapped), for: .primaryActionTriggered)
         tracksChip.addTarget(self, action: #selector(tracksChipTapped), for: .primaryActionTriggered)
+        recordChip.style(title: "Record", icon: "record.circle", isPrimary: false)
+        recordChip.addTarget(self, action: #selector(recordChipTapped), for: .primaryActionTriggered)
         feedsChip.isHidden = !isLive
+        recordChip.isHidden = !(isLive && currentStream.hasArchive)
         chipsRow.axis = .horizontal
         chipsRow.spacing = 14
         chipsRow.addArrangedSubview(qualityChip)
         chipsRow.addArrangedSubview(feedsChip)
         chipsRow.addArrangedSubview(tracksChip)
+        chipsRow.addArrangedSubview(recordChip)
         chipsRow.translatesAutoresizingMaskIntoConstraints = false
         surfOverlay.addSubview(chipsRow)
 
@@ -1146,6 +1176,11 @@ final class LiveTVPlayerViewController: UIViewController {
               let range = item.seekableTimeRanges.last?.timeRangeValue,
               range.duration.seconds > 10 else { return }
         _ = range
+        if gesture.state == .ended || gesture.state == .cancelled {
+            // Lifting the finger LANDS the scrub.
+            if abs(pendingScrub) > 1 { commitScrub() }
+            return
+        }
         if gesture.state == .began { panAccumulator = 0 }
         let translation = gesture.translation(in: view).x
         gesture.setTranslation(.zero, in: view)
@@ -1295,12 +1330,13 @@ final class LiveTVPlayerViewController: UIViewController {
     private static let tapSteps: [Double] = [10, 30, 60, 300, 600]
 
     private func arrowPressed(direction: Double) {
-        beginScrubIfNeeded()
         surfTimer?.invalidate()
         scanDirection = direction
         glideActive = false
         holdTimer?.invalidate()
         holdTimer = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: false) { [weak self] _ in
+            // Only a HOLD freezes playback for preview; taps seek live.
+            self?.beginScrubIfNeeded()
             self?.beginGlide()
         }
     }
@@ -1328,12 +1364,15 @@ final class LiveTVPlayerViewController: UIViewController {
         holdTimer?.invalidate()
         holdTimer = nil
         if glideActive {
+            // Release LANDS the glide — no separate commit step.
             glideActive = false
             scanTimer?.invalidate()
             scanTimer = nil
+            commitScrub()
             return
         }
-        // Tap: escalate while presses keep coming in the same direction.
+        // Tap: an IMMEDIATE seek, playback keeps rolling. Rapid presses in
+        // one direction escalate the step (10s, 30s, 1m, 5m, 10m).
         let now = Date()
         if now.timeIntervalSince(lastTapAt) < 1.2, lastTapDirection == scanDirection {
             tapStepIndex = min(tapStepIndex + 1, Self.tapSteps.count - 1)
@@ -1344,7 +1383,7 @@ final class LiveTVPlayerViewController: UIViewController {
         lastTapDirection = scanDirection
         pendingScrub += scanDirection * Self.tapSteps[tapStepIndex]
         clampScrubToBounds()
-        refreshControlBar()
+        commitScrub()
     }
 
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {

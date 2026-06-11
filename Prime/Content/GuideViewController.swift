@@ -489,6 +489,15 @@ final class GuideViewController: UIViewController {
             alert.addAction(UIAlertAction(title: "Watch Channel Live", style: .default) { [weak self] _ in
                 self?.onPlayLive(stream)
             })
+            if !program.isPast, stream.hasArchive {
+                let recorded = DVRStore.isRecorded(streamId: stream.streamId, start: program.start)
+                alert.addAction(UIAlertAction(
+                    title: recorded ? "Recorded" : "Record",
+                    style: .default
+                ) { _ in
+                    if !recorded { DVRStore.add(stream: stream, program: program) }
+                })
+            }
             alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
             present(alert, animated: true)
         }
