@@ -318,7 +318,14 @@ final class HomeViewController: UIViewController {
 
     /// Resumes a Continue Watching item from its saved position.
     private func resumePlayback(of item: JellyfinItem) {
-        guard let url = JellyfinAPI.shared.playbackURL(itemId: item.id) else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            await self.resumePlaybackResolved(of: item)
+        }
+    }
+
+    private func resumePlaybackResolved(of item: JellyfinItem) async {
+        guard let url = await JellyfinAPI.shared.playbackURL(itemId: item.id) else { return }
         let title: String
         if item.type == "Episode", let s = item.parentIndexNumber, let e = item.indexNumber {
             title = "S\(s)E\(e) - \(item.name)"

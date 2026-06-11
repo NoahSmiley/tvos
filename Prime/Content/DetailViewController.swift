@@ -803,7 +803,14 @@ final class DetailViewController: UIViewController {
     }
 
     private func playEpisode(_ episode: JellyfinItem) {
-        guard let url = JellyfinAPI.shared.playbackURL(itemId: episode.id) else { return }
+        track(Task { [weak self] in
+            guard let self else { return }
+            await self.playEpisodeResolved(episode)
+        })
+    }
+
+    private func playEpisodeResolved(_ episode: JellyfinItem) async {
+        guard let url = await JellyfinAPI.shared.playbackURL(itemId: episode.id) else { return }
         let startTicks = episode.userData?.playbackPositionTicks ?? 0
         let displayTitle = "S\(episode.parentIndexNumber ?? 0)E\(episode.indexNumber ?? 0) - \(episode.name)"
         Log.debug(.detail, "Play \(displayTitle) startTicks=\(startTicks / 10_000_000)s")
@@ -859,15 +866,18 @@ final class DetailViewController: UIViewController {
             playSeriesFromBestEpisode()
             return
         }
-        guard let url = JellyfinAPI.shared.playbackURL(itemId: item.id) else { return }
-        let playerVC = PlayerViewController(
-            streamURL: url, itemId: item.id,
-            title: item.seriesName ?? item.name,
-            startPositionTicks: item.userData?.playbackPositionTicks ?? 0
-        )
-        playerVC.configureChapters(from: item)
-        playerVC.configureInfoPanel(from: item)
-        present(playerVC, animated: true)
+        track(Task { [weak self] in
+            guard let self else { return }
+            guard let url = await JellyfinAPI.shared.playbackURL(itemId: self.item.id) else { return }
+            let playerVC = PlayerViewController(
+                streamURL: url, itemId: self.item.id,
+                title: self.item.seriesName ?? self.item.name,
+                startPositionTicks: self.item.userData?.playbackPositionTicks ?? 0
+            )
+            playerVC.configureChapters(from: self.item)
+            playerVC.configureInfoPanel(from: self.item)
+            self.present(playerVC, animated: true)
+        })
     }
 
     /// Resolve "which episode plays when the user hits Play on a series" via

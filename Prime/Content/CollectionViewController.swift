@@ -292,13 +292,16 @@ final class CollectionViewController: UIViewController {
 
     @objc private func playAllTapped() {
         guard let first = movies.first else { return }
-        guard let url = JellyfinAPI.shared.playbackURL(itemId: first.id) else { return }
-        let playerVC = PlayerViewController(
-            streamURL: url, itemId: first.id,
-            title: first.name,
-            startPositionTicks: first.userData?.playbackPositionTicks ?? 0
-        )
-        present(playerVC, animated: true)
+        Task { [weak self] in
+            guard let self,
+                  let url = await JellyfinAPI.shared.playbackURL(itemId: first.id) else { return }
+            let playerVC = PlayerViewController(
+                streamURL: url, itemId: first.id,
+                title: first.name,
+                startPositionTicks: first.userData?.playbackPositionTicks ?? 0
+            )
+            self.present(playerVC, animated: true)
+        }
     }
 
     private func loadMovies() {

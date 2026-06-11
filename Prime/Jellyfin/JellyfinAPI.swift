@@ -338,13 +338,134 @@ final class JellyfinAPI {
         return components?.url
     }
 
-    /// Returns the best playback URL. LAN = full 4K remux. Remote = adaptive quality.
-    func playbackURL(itemId: String) -> URL? {
-        // Refresh the LAN verdict opportunistically — this build uses the
-        // cached answer, the next one (and the foreground re-probe in
-        // AppDelegate) picks up a network change.
-        Task { await probeLanReachability() }
+    /// Returns the best playback URL via the real Jellyfin handshake.
+    ///
+    /// PlaybackInfo + a device profile that declares what the Apple TV 4K
+    /// actually decodes — HEVC Main10, HDR10, HLG, Dolby Vision, Atmos —
+    /// so the server stream-copies the original bitstream instead of
+    /// tone-mapping HDR to 8-bit SDR at a capped bitrate (which is what it
+    /// does for any range it thinks the client can't handle). Falls back
+    /// to the legacy URL builder if the handshake fails.
+    func playbackURL(itemId: String) async -> URL? {
+        await probeLanReachability()
+        if let url = await negotiatedPlaybackURL(itemId: itemId) { return url }
         return getHLSRemuxURL(itemId: itemId)
+    }
+
+    /// What this client can genuinely direct-play. The CodecProfile range
+    /// conditions are the part that stops the SDR tonemap.
+    private static let deviceProfile: [String: Any] = [
+        "Name": "Prime tvOS",
+        "MaxStreamingBitrate": 200_000_000,
+        "MaxStaticBitrate": 200_000_000,
+        "DirectPlayProfiles": [
+            ["Container": "mp4,m4v,mov", "Type": "Video",
+             "VideoCodec": "hevc,h264,dvh1,dvhe", "AudioCodec": "aac,eac3,ac3,alac,flac"],
+            ["Container": "mp3,aac,m4a,flac,alac", "Type": "Audio"]
+        ],
+        "TranscodingProfiles": [
+            ["Container": "mp4", "Type": "Video", "VideoCodec": "hevc,h264",
+             "AudioCodec": "eac3,ac3,aac", "Protocol": "hls", "Context": "Streaming",
+             "SegmentContainer": "mp4", "MinSegments": 1, "BreakOnNonKeyFrames": true]
+        ],
+        "CodecProfiles": [
+            ["Type": "Video", "Codec": "hevc", "Conditions": [
+                ["Condition": "LessThanEqual", "Property": "VideoBitDepth",
+                 "Value": "10", "IsRequired": false],
+                // The COMPLETE range list. Verified against the real
+                // server: "DOVIWithHDR10Plus" missing from this list = the
+                // whole file gets tone-mapped to 8-bit SDR.
+                ["Condition": "EqualsAny", "Property": "VideoRangeType",
+                 "Value": "SDR|HDR10|HDR10Plus|HLG|DOVI|DOVIWithHDR10|DOVIWithHDR10Plus|DOVIWithHLG|DOVIWithSDR|DOVIWithEL",
+                 "IsRequired": false]
+            ]],
+            ["Type": "Video", "Codec": "h264", "Conditions": [
+                ["Condition": "LessThanEqual", "Property": "VideoBitDepth",
+                 "Value": "8", "IsRequired": false]
+            ]]
+        ],
+        "SubtitleProfiles": [
+            ["Format": "vtt", "Method": "Hls"]
+        ]
+    ]
+
+    private func negotiatedPlaybackURL(itemId: String) async -> URL? {
+        guard let token = accessToken, let userId, let base = streamBaseURL,
+              var comps = URLComponents(url: base, resolvingAgainstBaseURL: false) else { return nil }
+
+        let isLocal = lanIsReachable
+        let cap = isLocal ? 200_000_000 : RemoteStreamQuality.current.maxBitrate
+        comps.path = "/Items/\(itemId)/PlaybackInfo"
+        comps.queryItems = [
+            URLQueryItem(name: "UserId", value: userId),
+            URLQueryItem(name: "StartTimeTicks", value: "0"),
+            URLQueryItem(name: "IsPlayback", value: "true"),
+            URLQueryItem(name: "AutoOpenLiveStream", value: "true"),
+            URLQueryItem(name: "MaxStreamingBitrate", value: "\(cap)"),
+            URLQueryItem(name: "api_key", value: token)
+        ]
+        guard let url = comps.url else { return nil }
+
+        var profile = Self.deviceProfile
+        if !isLocal {
+            profile["MaxStreamingBitrate"] = cap
+            profile["MaxStaticBitrate"] = cap
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: ["DeviceProfile": profile])
+
+        struct Info: Codable {
+            struct Source: Codable {
+                let Id: String?
+                let Container: String?
+                let SupportsDirectPlay: Bool?
+                let SupportsDirectStream: Bool?
+                let TranscodingUrl: String?
+            }
+            let MediaSources: [Source]?
+        }
+        guard let (data, response) = try? await session.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let info = try? JSONDecoder().decode(Info.self, from: data),
+              let source = info.MediaSources?.first else {
+            Log.error(.jellyfin, "PlaybackInfo failed — legacy URL path")
+            return nil
+        }
+
+        // Native container the box can read: hand AVPlayer the raw file.
+        if source.SupportsDirectPlay == true,
+           let container = source.Container?.lowercased(),
+           ["mp4", "m4v", "mov"].contains(container) {
+            comps.path = "/Videos/\(itemId)/stream"
+            comps.queryItems = [
+                URLQueryItem(name: "static", value: "true"),
+                URLQueryItem(name: "MediaSourceId", value: source.Id ?? itemId),
+                URLQueryItem(name: "api_key", value: token)
+            ]
+            Log.info(.jellyfin, "negotiated: direct play (raw file, \(container))")
+            return comps.url
+        }
+
+        // Server-built HLS honoring the profile: stream copy when the
+        // profile allows the range/codec, re-encode only when truly needed.
+        if var transcoding = source.TranscodingUrl {
+            // The account's default-subtitle preference rides along as
+            // SubtitleStreamIndex — and a selected PGS track forces burn-in,
+            // which forces a full video re-encode. This app doesn't render
+            // Jellyfin subtitle tracks, so drop the selection. (Verified on
+            // the real server: with it, hevc_nvenc tonemap; without, copy.)
+            transcoding = transcoding.replacingOccurrences(
+                of: #"&SubtitleStreamIndex=\d+"#, with: "", options: .regularExpression)
+            transcoding = transcoding.replacingOccurrences(
+                of: #"&SubtitleMethod=\w+"#, with: "", options: .regularExpression)
+            if let negotiated = URL(string: transcoding, relativeTo: base)?.absoluteURL {
+                Log.info(.jellyfin, "negotiated: profile-matched HLS via PlaybackInfo (subs dropped)")
+                return negotiated
+            }
+        }
+        return nil
     }
 
     /// Asks the server how it is actually delivering the item: nil result =
