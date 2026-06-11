@@ -14,6 +14,9 @@ final class HomeViewController: UIViewController {
     /// rows. Kills the launch down-then-up twitch at the physics level,
     /// whatever its trigger (focus races, row insertion, anything).
     private var bootScrollPin = true
+    #if DEBUG
+    private var vodTestFired = false
+    #endif
     private var heroPlaceholderHeight: NSLayoutConstraint?
     /// De-dupes items fed into the hero and caps how many it cycles through.
     private var heroItems: [JellyfinItem] = []
@@ -52,6 +55,12 @@ final class HomeViewController: UIViewController {
         setupRows()
         loadContent()
 
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["PRIME_BOOT_PLAY_VOD"] == "1" {
+            fireVodTestWhenReady(attempts: 20)
+        }
+        #endif
+
         playbackObserver = NotificationCenter.default.addObserver(
             forName: .playbackStateChanged,
             object: nil,
@@ -74,6 +83,21 @@ final class HomeViewController: UIViewController {
             self?.tasks.removeValue(forKey: id)
         }
     }
+
+    #if DEBUG
+    private func fireVodTestWhenReady(attempts: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self, !self.vodTestFired else { return }
+            if let first = self.continueWatchingRow?.items.first {
+                self.vodTestFired = true
+                Perf.mark("TEST vod auto-play \(first.name)")
+                self.resumePlayback(of: first)
+            } else if attempts > 0 {
+                self.fireVodTestWhenReady(attempts: attempts - 1)
+            }
+        }
+    }
+    #endif
 
     /// Refreshes the Continue Watching row only — used after returning from playback.
     private func reloadResumeRow() {
@@ -389,12 +413,10 @@ final class HomeViewController: UIViewController {
         } else {
             title = item.seriesName ?? item.name
         }
-        let playerVC = PlayerViewController(
-            streamURL: url, itemId: item.id, title: title,
-            startPositionTicks: item.userData?.playbackPositionTicks ?? 0
-        )
-        playerVC.configureChapters(from: item)
-        playerVC.configureInfoPanel(from: item)
+        let playerVC = LiveTVPlayerViewController(vod: .init(
+            url: url, itemId: item.id, title: title,
+            startPositionTicks: item.userData?.playbackPositionTicks ?? 0,
+            item: item, nextEpisode: nil, onPlayNext: nil))
         present(playerVC, animated: true)
     }
 

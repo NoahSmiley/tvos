@@ -827,19 +827,18 @@ final class DetailViewController: UIViewController {
         let startTicks = fromBeginning ? 0 : (episode.userData?.playbackPositionTicks ?? 0)
         let displayTitle = "S\(episode.parentIndexNumber ?? 0)E\(episode.indexNumber ?? 0) - \(episode.name)"
         Log.debug(.detail, "Play \(displayTitle) startTicks=\(startTicks / 10_000_000)s")
-        let playerVC = PlayerViewController(streamURL: url, itemId: episode.id, title: displayTitle, startPositionTicks: startTicks)
-        playerVC.configureChapters(from: episode)
-        playerVC.configureInfoPanel(from: episode)
 
         // Find next episode
+        var next: JellyfinItem?
         if let idx = episodes.firstIndex(where: { $0.id == episode.id }), idx + 1 < episodes.count {
-            let next = episodes[idx + 1]
-            playerVC.setNextEpisode(next)
-            playerVC.onPlayNextEpisode = { [weak self] nextEp in
-                self?.playEpisode(nextEp)
-            }
+            next = episodes[idx + 1]
         }
 
+        let playerVC = LiveTVPlayerViewController(vod: .init(
+            url: url, itemId: episode.id, title: displayTitle,
+            startPositionTicks: startTicks, item: episode,
+            nextEpisode: next,
+            onPlayNext: { [weak self] nextEp in self?.playEpisode(nextEp) }))
         present(playerVC, animated: true)
     }
 
@@ -883,13 +882,11 @@ final class DetailViewController: UIViewController {
         track(Task { [weak self] in
             guard let self else { return }
             guard let url = await JellyfinAPI.shared.playbackURL(itemId: self.item.id) else { return }
-            let playerVC = PlayerViewController(
-                streamURL: url, itemId: self.item.id,
+            let playerVC = LiveTVPlayerViewController(vod: .init(
+                url: url, itemId: self.item.id,
                 title: self.item.seriesName ?? self.item.name,
-                startPositionTicks: 0
-            )
-            playerVC.configureChapters(from: self.item)
-            playerVC.configureInfoPanel(from: self.item)
+                startPositionTicks: 0,
+                item: self.item, nextEpisode: nil, onPlayNext: nil))
             self.present(playerVC, animated: true)
         })
     }
@@ -932,13 +929,11 @@ final class DetailViewController: UIViewController {
         track(Task { [weak self] in
             guard let self else { return }
             guard let url = await JellyfinAPI.shared.playbackURL(itemId: self.item.id) else { return }
-            let playerVC = PlayerViewController(
-                streamURL: url, itemId: self.item.id,
+            let playerVC = LiveTVPlayerViewController(vod: .init(
+                url: url, itemId: self.item.id,
                 title: self.item.seriesName ?? self.item.name,
-                startPositionTicks: self.item.userData?.playbackPositionTicks ?? 0
-            )
-            playerVC.configureChapters(from: self.item)
-            playerVC.configureInfoPanel(from: self.item)
+                startPositionTicks: self.item.userData?.playbackPositionTicks ?? 0,
+                item: self.item, nextEpisode: nil, onPlayNext: nil))
             self.present(playerVC, animated: true)
         })
     }

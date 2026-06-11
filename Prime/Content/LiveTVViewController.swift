@@ -762,8 +762,9 @@ final class LiveTVViewController: UIViewController {
         hero.setOnscreen(false)
         RecentChannels.record(stream)
         needsRecentsRefresh = true
-        let playerVC = PlayerViewController(streamURL: url, itemId: nil,
-                                            title: program.title, startPositionTicks: 0)
+        let playerVC = LiveTVPlayerViewController(vod: .init(
+            url: url, itemId: nil, title: program.title,
+            startPositionTicks: 0, item: nil, nextEpisode: nil, onPlayNext: nil))
         presentationHost.present(playerVC, animated: true)
     }
 

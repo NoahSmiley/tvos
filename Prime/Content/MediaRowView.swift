@@ -11,7 +11,7 @@ final class MediaRowView: UIView {
     private let titleLabel = UILabel()
     private let collectionView: UICollectionView
     private let style: MediaRowStyle
-    private var items: [JellyfinItem] = []
+    private(set) var items: [JellyfinItem] = []
 
     private static let posterCellId = "PosterCell"
     private static let thumbCellId = "ThumbCell"

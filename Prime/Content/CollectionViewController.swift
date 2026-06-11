@@ -295,11 +295,10 @@ final class CollectionViewController: UIViewController {
         Task { [weak self] in
             guard let self,
                   let url = await JellyfinAPI.shared.playbackURL(itemId: first.id) else { return }
-            let playerVC = PlayerViewController(
-                streamURL: url, itemId: first.id,
-                title: first.name,
-                startPositionTicks: first.userData?.playbackPositionTicks ?? 0
-            )
+            let playerVC = LiveTVPlayerViewController(vod: .init(
+                url: url, itemId: first.id, title: first.name,
+                startPositionTicks: first.userData?.playbackPositionTicks ?? 0,
+                item: first, nextEpisode: nil, onPlayNext: nil))
             self.present(playerVC, animated: true)
         }
     }

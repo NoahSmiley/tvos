@@ -11,6 +11,22 @@ import MediaPlayer
 /// means the press arrives here like any other, and pause is simply ours.
 final class LiveTVPlayerViewController: UIViewController {
 
+    /// One player for the whole app. VOD mode drives the same chrome —
+    /// control bar, scrubber, panels, pause — from a file URL with a
+    /// duration timeline, Jellyfin reporting, skip intro and up next.
+    struct VodConfig {
+        let url: URL
+        let itemId: String?
+        let title: String
+        let startPositionTicks: Int64
+        let item: JellyfinItem?
+        let nextEpisode: JellyfinItem?
+        let onPlayNext: ((JellyfinItem) -> Void)?
+    }
+
+    private let vod: VodConfig?
+    var isLive: Bool { vod == nil }
+
     private var player: AVPlayer?
     private let videoView = LiveVideoView()
     /// The player has no buttons, and an unfocusable fullscreen modal leaves
@@ -63,7 +79,20 @@ final class LiveTVPlayerViewController: UIViewController {
     private var wasAutoPicked = true
     private var autoAdvancesLeft = 2
 
+    init(vod: VodConfig) {
+        self.vod = vod
+        self.currentStream = XtreamStream(name: vod.title, streamId: -1, streamIcon: nil,
+                                          categoryId: nil, epgChannelId: nil,
+                                          tvArchive: 0, tvArchiveDuration: nil)
+        self.channels = []
+        self.cleanName = { $0.name }
+        self.currentChannelIndex = 0
+        super.init(nibName: nil, bundle: nil)
+        modalPresentationStyle = .fullScreen
+    }
+
     init(stream: XtreamStream, channels: [XtreamStream], cleanName: @escaping (XtreamStream) -> String) {
+        self.vod = nil
         self.currentStream = stream
         self.channels = channels
         self.cleanName = cleanName
@@ -102,8 +131,9 @@ final class LiveTVPlayerViewController: UIViewController {
 
         setupSurfOverlay()
         setupQualityPanels()
-        loadStream(currentStream)
+        if let vod { loadVod(vod) } else { loadStream(currentStream) }
         setupGestures()
+        setupVodExtras()
 
         #if DEBUG
         if ProcessInfo.processInfo.environment["PRIME_TEST_PAUSE"] == "1" {
@@ -146,7 +176,7 @@ final class LiveTVPlayerViewController: UIViewController {
         // Short pause: resume inside AVPlayer's buffered live window.
         // Long pause on an archived channel: reconnect via the provider's
         // catch-up stream from the paused moment — real unlimited pause.
-        if gap > 25, currentStream.hasArchive, let pausedAt = pausedAtWallClock,
+        if isLive, gap > 25, currentStream.hasArchive, let pausedAt = pausedAtWallClock,
            let url = XtreamAPI.shared.timeshiftURL(
                streamId: currentStream.streamId,
                start: pausedAt.addingTimeInterval(-5),
@@ -218,7 +248,19 @@ final class LiveTVPlayerViewController: UIViewController {
         statusObserver?.invalidate()
         qualityMonitor.detach()
         pillTimer?.invalidate()
+        scanTimer?.invalidate()
+        positionTimer?.invalidate()
+        reportTimer?.invalidate()
         player?.pause()
+        if let itemId = vod?.itemId, !didReportStop {
+            didReportStop = true
+            let ticks = currentTicks()
+            let sid = playSessionId
+            Task {
+                await JellyfinAPI.shared.reportPlaybackStopped(itemId: itemId, positionTicks: ticks, playSessionId: sid)
+                await MainActor.run { NotificationCenter.default.post(name: .playbackStateChanged, object: nil) }
+            }
+        }
         onDismiss?()
     }
 
@@ -249,17 +291,157 @@ final class LiveTVPlayerViewController: UIViewController {
             }
             if press.type == .leftArrow || press.type == .rightArrow,
                isSurfVisible, !stripVisible {
-                beginScrubIfNeeded()
-                pendingScrub += press.type == .rightArrow ? 10 : -10
-                if let range = player?.currentItem?.seekableTimeRanges.last?.timeRangeValue {
-                    clampScrub(to: range)
-                }
-                surfTimer?.invalidate()
-                refreshControlBar()
+                beginArrowScan(direction: press.type == .rightArrow ? 1 : -1)
                 return
             }
         }
         super.pressesBegan(presses, with: event)
+    }
+
+    // MARK: - VOD mode
+
+    private let playSessionId = UUID().uuidString
+    private var reportTimer: Timer?
+    private var positionTimer: Timer?
+    private var didReportStop = false
+    private var introStart: Double?
+    private var introEnd: Double?
+    private var creditsStart: Double?
+    private let skipIntroButton = FocusableButton()
+    private var skipIntroSuppressedUntil = Date.distantPast
+    private var upNextCard: UpNextCardView?
+    private var upNextShown = false
+
+    private func loadVod(_ vod: VodConfig) {
+        let item = AVPlayerItem(asset: AVURLAsset(url: vod.url))
+        item.preferredForwardBufferDuration = 5
+
+        statusObserver = item.observe(\.status, options: [.new]) { [weak self] observed, _ in
+            let status = observed.status
+            Task { @MainActor in
+                guard let self else { return }
+                if status == .readyToPlay {
+                    if vod.startPositionTicks > 0 {
+                        let seconds = Double(vod.startPositionTicks) / 10_000_000
+                        self.player?.seek(to: CMTime(seconds: seconds, preferredTimescale: 600))
+                    }
+                    self.player?.play()
+                    self.startVodReporting()
+                }
+                if status != .unknown { self.spinner.stopAnimating() }
+            }
+        }
+
+        qualityMonitor.attach(to: item)
+        qualityPanel?.update(claimed: vod.item.flatMap { ClaimedQuality.from(item: $0) })
+
+        let avPlayer = AVPlayer(playerItem: item)
+        avPlayer.automaticallyWaitsToMinimizeStalling = false
+        player = avPlayer
+        videoView.playerLayer.player = avPlayer
+        spinner.startAnimating()
+
+        channelInfoLabel.text = vod.title
+        nowPlayingInfoLabel.text = ""
+
+        if let chapters = vod.item?.chapters {
+            for (i, ch) in chapters.enumerated() {
+                let name = ch.name?.lowercased() ?? ""
+                if name.contains("intro") {
+                    introStart = ch.startSeconds
+                    if i + 1 < chapters.count { introEnd = chapters[i + 1].startSeconds }
+                }
+                if name.contains("credit") { creditsStart = ch.startSeconds }
+            }
+        }
+    }
+
+    private func setupVodExtras() {
+        guard !isLive else { return }
+        skipIntroButton.style(title: "Skip Intro", icon: "forward.fill", isPrimary: false)
+        skipIntroButton.alpha = 0
+        skipIntroButton.isHidden = true
+        skipIntroButton.translatesAutoresizingMaskIntoConstraints = false
+        skipIntroButton.addTarget(self, action: #selector(skipIntroTapped), for: .primaryActionTriggered)
+        view.addSubview(skipIntroButton)
+        NSLayoutConstraint.activate([
+            skipIntroButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -80),
+            skipIntroButton.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -90)
+        ])
+        positionTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            self?.checkVodPosition()
+        }
+    }
+
+    private func startVodReporting() {
+        guard let itemId = vod?.itemId, reportTimer == nil else { return }
+        let sid = playSessionId
+        let ticks = vod?.startPositionTicks ?? 0
+        Task { await JellyfinAPI.shared.reportPlaybackStart(itemId: itemId, positionTicks: ticks, playSessionId: sid) }
+        reportTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+            guard let self, let itemId = self.vod?.itemId else { return }
+            let pos = self.currentTicks()
+            let paused = self.player?.rate == 0
+            Task { await JellyfinAPI.shared.reportPlaybackProgress(itemId: itemId, positionTicks: pos, isPaused: paused, playSessionId: sid) }
+        }
+    }
+
+    private func currentTicks() -> Int64 {
+        guard let t = player?.currentTime().seconds, t.isFinite else { return 0 }
+        return Int64(t * 10_000_000)
+    }
+
+    private func checkVodPosition() {
+        guard let pos = player?.currentTime().seconds, pos.isFinite else { return }
+        if let start = introStart, let end = introEnd {
+            let inIntro = pos >= start && pos < end && Date() >= skipIntroSuppressedUntil
+            if inIntro, skipIntroButton.isHidden {
+                skipIntroButton.isHidden = false
+                UIView.animate(withDuration: 0.3) { self.skipIntroButton.alpha = 1 }
+                setNeedsFocusUpdate(); updateFocusIfNeeded()
+            } else if !inIntro, !skipIntroButton.isHidden {
+                hideSkipIntro()
+            }
+        }
+        if let next = vod?.nextEpisode, !upNextShown {
+            let duration = player?.currentItem?.duration.seconds ?? 0
+            let inCredits = creditsStart.map { pos >= $0 }
+                ?? (duration.isFinite && duration > 0 && pos >= duration - 90)
+            if inCredits {
+                upNextShown = true
+                let card = UpNextCardView(episode: next)
+                card.onPlay = { [weak self] in
+                    guard let self, let onPlayNext = self.vod?.onPlayNext else { return }
+                    self.dismiss(animated: true) { onPlayNext(next) }
+                }
+                card.translatesAutoresizingMaskIntoConstraints = false
+                view.addSubview(card)
+                NSLayoutConstraint.activate([
+                    card.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -80),
+                    card.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -90)
+                ])
+                upNextCard = card
+                card.startCountdown()
+                setNeedsFocusUpdate(); updateFocusIfNeeded()
+            }
+        }
+    }
+
+    private func hideSkipIntro() {
+        UIView.animate(withDuration: 0.3, animations: { self.skipIntroButton.alpha = 0 }) { _ in
+            self.skipIntroButton.isHidden = true
+        }
+    }
+
+    @objc private func skipIntroTapped() {
+        guard let end = introEnd else { return }
+        skipIntroSuppressedUntil = Date().addingTimeInterval(5)
+        hideSkipIntro()
+        player?.pause()
+        player?.seek(to: CMTime(seconds: end + 0.5, preferredTimescale: 600),
+                     toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            self?.player?.play()
+        }
     }
 
     // MARK: - Stream Loading
@@ -403,6 +585,8 @@ final class LiveTVPlayerViewController: UIViewController {
     private let panelContent = UIView()
     private let qualityTab = FocusableButton()
     private let feedsTab = FocusableButton()
+    private let tracksTab = FocusableButton()
+    private let tracksPanel = MediaTracksViewController()
     private var isPanelVisible = false
 
     private func setupInfoPanel(quality: QualityInfoViewController, feeds: FeedsInfoViewController) {
@@ -419,9 +603,12 @@ final class LiveTVPlayerViewController: UIViewController {
 
         qualityTab.style(title: "Quality", icon: "checkmark.seal", isPrimary: false)
         feedsTab.style(title: "Feeds", icon: "antenna.radiowaves.left.and.right", isPrimary: false)
+        tracksTab.style(title: "Audio & Subtitles", icon: "captions.bubble", isPrimary: false)
         qualityTab.addTarget(self, action: #selector(showQualityTab), for: .primaryActionTriggered)
         feedsTab.addTarget(self, action: #selector(showFeedsTab), for: .primaryActionTriggered)
-        let tabs = UIStackView(arrangedSubviews: [qualityTab, feedsTab])
+        tracksTab.addTarget(self, action: #selector(showTracksTab), for: .primaryActionTriggered)
+        feedsTab.isHidden = !isLive
+        let tabs = UIStackView(arrangedSubviews: [qualityTab, feedsTab, tracksTab])
         tabs.axis = .horizontal
         tabs.spacing = 16
         tabs.translatesAutoresizingMaskIntoConstraints = false
@@ -440,7 +627,7 @@ final class LiveTVPlayerViewController: UIViewController {
             panelContent.bottomAnchor.constraint(equalTo: panelContainer.contentView.bottomAnchor)
         ])
 
-        for child in [quality, feeds] as [UIViewController] {
+        for child in [quality, feeds, tracksPanel] as [UIViewController] {
             addChild(child)
             child.view.translatesAutoresizingMaskIntoConstraints = false
             panelContent.addSubview(child.view)
@@ -453,21 +640,32 @@ final class LiveTVPlayerViewController: UIViewController {
             child.didMove(toParent: self)
         }
         feeds.view.isHidden = true
+        tracksPanel.view.isHidden = true
     }
 
     @objc private func showQualityTab() {
         qualityPanel?.view.isHidden = false
         feedsPanel?.view.isHidden = true
+        tracksPanel.view.isHidden = true
     }
 
     @objc private func showFeedsTab() {
         qualityPanel?.view.isHidden = true
         feedsPanel?.view.isHidden = false
+        tracksPanel.view.isHidden = true
+    }
+
+    @objc private func showTracksTab() {
+        qualityPanel?.view.isHidden = true
+        feedsPanel?.view.isHidden = true
+        tracksPanel.view.isHidden = false
+        tracksPanel.reload(player: player)
     }
 
     private func showPanel() {
         guard !isPanelVisible else { return }
         isPanelVisible = true
+        tracksPanel.reload(player: player)
         hideSurf()
         panelContainer.isHidden = false
         UIView.animate(withDuration: 0.3) { self.panelContainer.alpha = 1 }
@@ -485,6 +683,8 @@ final class LiveTVPlayerViewController: UIViewController {
     }
 
     override var preferredFocusEnvironments: [UIFocusEnvironment] {
+        if let card = upNextCard, card.superview != nil { return [card] }
+        if !skipIntroButton.isHidden { return [skipIntroButton] }
         if isPanelVisible { return [qualityTab] }
         if isSurfVisible, stripVisible { return [surfStack] }
         return [focusAnchor]
@@ -496,13 +696,15 @@ final class LiveTVPlayerViewController: UIViewController {
     /// feed exists — demote it and advance automatically.
     private func handleMeasurement(_ measured: MeasuredQuality) {
         guard measured.hasVideo, let cls = measured.resolutionClass else { return }
-        VerifiedQualityStore.record(streamId: currentStream.streamId, measured)
+        if currentStream.streamId > 0 {
+            VerifiedQualityStore.record(streamId: currentStream.streamId, measured)
+        }
         guard pillVerifiedStreamId != currentStream.streamId else { return }
         pillVerifiedStreamId = currentStream.streamId
         refreshFeedsPanel()
 
         let claimedRank = Double(ChannelFeeds.qualityTag(for: currentStream.name).1)
-        if wasAutoPicked, autoAdvancesLeft > 0, measured.feedRank > claimedRank + 0.1 {
+        if isLive, wasAutoPicked, autoAdvancesLeft > 0, measured.feedRank > claimedRank + 0.1 {
             let feeds = ChannelFeeds.variants(of: currentStream,
                                               in: XtreamAPI.shared.cachedCatalog())
             if let better = feeds.first(where: {
@@ -541,6 +743,10 @@ final class LiveTVPlayerViewController: UIViewController {
     /// Quality variants of the current channel from the provider catalog —
     /// served from the in-memory snapshot when present, fetched once if not.
     private func refreshFeedsPanel() {
+        guard isLive else {
+            feedsPanel?.update(feeds: [], currentStreamId: -1)
+            return
+        }
         let hasPick = ChannelFeedPreference.saved(forBase: currentStream.name) != nil
         let catalog = XtreamAPI.shared.cachedCatalog()
         if !catalog.isEmpty {
@@ -748,6 +954,7 @@ final class LiveTVPlayerViewController: UIViewController {
 
     private func buildSurfStrip() {
         surfStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        guard !channels.isEmpty else { return }
 
         // Show channels around current index
         let range = max(0, currentChannelIndex - 5)...min(channels.count - 1, currentChannelIndex + 15)
@@ -782,6 +989,7 @@ final class LiveTVPlayerViewController: UIViewController {
 
     private func setupGestures() {
         let pan = UIPanGestureRecognizer(target: self, action: #selector(handleScrubPan))
+        pan.delegate = self
         view.addGestureRecognizer(pan)
 
         let swipeUp = UISwipeGestureRecognizer(target: self, action: #selector(handleSwipeUp))
@@ -811,10 +1019,19 @@ final class LiveTVPlayerViewController: UIViewController {
         refreshControlBar()
     }
 
+    private static func hms(_ seconds: Double) -> String {
+        let s = Int(seconds)
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60)
+                         : String(format: "%d:%02d", s / 60, s % 60)
+    }
+
     /// Seconds of content represented by one on-screen point of the track —
     /// program duration when the track is the show, buffer duration when it
     /// is the rewind window.
     private func scrubSecondsPerPoint() -> Double {
+        if !isLive, let d = player?.currentItem?.duration.seconds, d.isFinite, d > 0 {
+            return d / Double(trackWidth)
+        }
         if let program = currentProgram ?? EPGStore.shared.current(forStream: currentStream.streamId),
            program.end > program.start {
             return program.end.timeIntervalSince(program.start) / Double(trackWidth)
@@ -835,6 +1052,47 @@ final class LiveTVPlayerViewController: UIViewController {
         pendingScrub = max(minOffset, min(maxOffset, pendingScrub))
     }
 
+    // MARK: - Arrow scanning (system-player feel)
+
+    /// Hold = continuous accelerating glide; tap = one small animated nudge.
+    private var scanTimer: Timer?
+    private var scanDirection: Double = 0
+    private var scanSpeed: Double = 0
+
+    private func beginArrowScan(direction: Double) {
+        beginScrubIfNeeded()
+        surfTimer?.invalidate()
+        scanDirection = direction
+        scanSpeed = 8           // seconds of content per second of holding, at start
+        scanTimer?.invalidate()
+        scanTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.pendingScrub += self.scanDirection * self.scanSpeed / 30.0
+            self.scanSpeed = min(120, self.scanSpeed * 1.045)   // glide up to 120x
+            if let range = self.player?.currentItem?.seekableTimeRanges.last?.timeRangeValue {
+                self.clampScrub(to: range)
+            }
+            self.refreshControlBar()
+        }
+    }
+
+    private func endArrowScan() {
+        scanTimer?.invalidate()
+        scanTimer = nil
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if presses.contains(where: { $0.type == .leftArrow || $0.type == .rightArrow }) {
+            endArrowScan()
+        }
+        super.pressesEnded(presses, with: event)
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        endArrowScan()
+        super.pressesCancelled(presses, with: event)
+    }
+
     /// First scrub input pauses playback and captures the aim baseline —
     /// the knob must not drift forward under the user mid-aim.
     private func beginScrubIfNeeded() {
@@ -844,6 +1102,10 @@ final class LiveTVPlayerViewController: UIViewController {
     }
 
     @objc private func handleSwipeUp() {
+        guard isLive else {
+            if !isSurfVisible { showSurf(withStrip: false) }
+            return
+        }
         if !isSurfVisible {
             showSurf(withStrip: true)
         } else if !stripVisible {
@@ -919,6 +1181,30 @@ final class LiveTVPlayerViewController: UIViewController {
         knob.isHidden = false
 
         let timeFmt = XtreamAPI.epgDisplayFormatter
+        if !isLive {
+            // VOD: plain duration timeline — elapsed left, remaining right.
+            let duration = item.duration.seconds
+            guard duration.isFinite, duration > 0 else { return }
+            let fraction = max(0, min(1, current / duration))
+            progressWidth?.constant = trackWidth * fraction
+            liveTick.isHidden = true
+            stateBadge.isHidden = player?.timeControlStatus != .paused
+            startTimeLabel.text = Self.hms(current)
+            endTimeLabel.text = "-" + Self.hms(max(0, duration - current))
+            if abs(pendingScrub) > 1 {
+                behindLabel.text = String(format: "SEEK %@%d:%02d",
+                                          pendingScrub < 0 ? "-" : "+",
+                                          Int(abs(pendingScrub)) / 60, Int(abs(pendingScrub)) % 60)
+            } else {
+                behindLabel.text = nil
+            }
+            if scrubBase != nil {
+                UIView.animate(withDuration: 0.05, delay: 0, options: [.curveLinear, .allowUserInteraction]) {
+                    self.surfOverlay.layoutIfNeeded()
+                }
+            }
+            return
+        }
         let program = currentProgram ?? EPGStore.shared.current(forStream: currentStream.streamId)
         if let program, program.end > program.start {
             // Track = the SHOW. Red tick = where live is in it; knob = you.
@@ -945,6 +1231,11 @@ final class LiveTVPlayerViewController: UIViewController {
             endTimeLabel.text = "LIVE"
         }
 
+        if scrubBase != nil {
+            UIView.animate(withDuration: 0.05, delay: 0, options: [.curveLinear, .allowUserInteraction]) {
+                self.surfOverlay.layoutIfNeeded()
+            }
+        }
         if abs(pendingScrub) > 1 {
             behindLabel.text = String(format: "SEEK %@%d:%02d",
                                       pendingScrub < 0 ? "-" : "+",
@@ -1016,8 +1307,132 @@ private final class LiveVideoView: UIView {
 }
 
 
+extension LiveTVPlayerViewController: UIGestureRecognizerDelegate {
+    /// The scrub pan must yield everything vertical to the swipe
+    /// recognizers — it was swallowing swipe-down and locking the
+    /// Quality/Feeds panel away.
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
+        let velocity = pan.velocity(in: view)
+        return abs(velocity.x) > abs(velocity.y) * 1.4
+    }
+}
+
 /// Invisible, focusable. Holds the focus engine inside the player so remote
 /// presses route through this controller instead of the page behind it.
 private final class FocusAnchorView: UIView {
     override var canBecomeFocused: Bool { true }
+}
+
+/// Audio & Subtitles tab: the asset's media selection groups as buttons.
+final class MediaTracksViewController: UIViewController {
+
+    private weak var player: AVPlayer?
+    private let stack = UIStackView()
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        let scroll = UIScrollView()
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(scroll)
+        stack.axis = .vertical
+        stack.spacing = 12
+        stack.alignment = .leading
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(stack)
+        NSLayoutConstraint.activate([
+            scroll.topAnchor.constraint(equalTo: view.topAnchor, constant: 24),
+            scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 80),
+            scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -80),
+            scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -24),
+            stack.leadingAnchor.constraint(equalTo: scroll.frameLayoutGuide.leadingAnchor)
+        ])
+    }
+
+    func reload(player: AVPlayer?) {
+        self.player = player
+        guard isViewLoaded else { return }
+        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        guard let item = player?.currentItem else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            let asset = item.asset
+            var sections: [(String, AVMediaSelectionGroup, AVMediaCharacteristic)] = []
+            if let audible = try? await asset.loadMediaSelectionGroup(for: .audible) {
+                sections.append(("AUDIO", audible, .audible))
+            }
+            if let legible = try? await asset.loadMediaSelectionGroup(for: .legible) {
+                sections.append(("SUBTITLES", legible, .legible))
+            }
+            await MainActor.run { self.build(sections: sections, item: item) }
+        }
+    }
+
+    private func build(sections: [(String, AVMediaSelectionGroup, AVMediaCharacteristic)], item: AVPlayerItem) {
+        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        guard !sections.isEmpty else {
+            let empty = UILabel()
+            empty.text = "No alternate audio or subtitle tracks in this stream."
+            empty.font = AppTheme.font(22)
+            empty.textColor = UIColor(white: 0.5, alpha: 1)
+            stack.addArrangedSubview(empty)
+            return
+        }
+        for (title, group, _) in sections {
+            let header = UILabel()
+            header.attributedText = NSAttributedString(string: title, attributes: [
+                .font: AppTheme.font(17, weight: .bold),
+                .foregroundColor: UIColor(white: 0.45, alpha: 1),
+                .kern: 2.0
+            ])
+            stack.addArrangedSubview(header)
+
+            let selected = item.currentMediaSelection.selectedMediaOption(in: group)
+            if group.allowsEmptySelection {
+                stack.addArrangedSubview(trackButton(
+                    title: "Off", isOn: selected == nil) { [weak self] in
+                        self?.player?.currentItem?.select(nil, in: group)
+                        self?.reload(player: self?.player)
+                    })
+            }
+            for option in group.options {
+                let name = option.displayName
+                stack.addArrangedSubview(trackButton(
+                    title: name, isOn: option == selected) { [weak self] in
+                        self?.player?.currentItem?.select(option, in: group)
+                        self?.reload(player: self?.player)
+                    })
+            }
+        }
+    }
+
+    private func trackButton(title: String, isOn: Bool, action: @escaping () -> Void) -> UIButton {
+        var config = UIButton.Configuration.plain()
+        let text = NSMutableAttributedString(string: title, attributes: [
+            .font: AppTheme.font(23, weight: .semibold),
+            .foregroundColor: UIColor.white
+        ])
+        if isOn {
+            text.append(NSAttributedString(string: "   SELECTED", attributes: [
+                .font: AppTheme.font(14, weight: .bold),
+                .foregroundColor: AppTheme.accent,
+                .kern: 1.2
+            ]))
+        }
+        config.attributedTitle = AttributedString(text)
+        config.background.backgroundColor = UIColor(white: 0.09, alpha: 1)
+        config.background.cornerRadius = 10
+        config.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 20, bottom: 12, trailing: 20)
+        let button = UIButton(configuration: config)
+        button.configurationUpdateHandler = { btn in
+            guard var c = btn.configuration else { return }
+            c.background.backgroundColor = btn.isFocused ? UIColor(white: 0.2, alpha: 1)
+                                                         : UIColor(white: 0.09, alpha: 1)
+            btn.configuration = c
+        }
+        button.addAction(UIAction { _ in action() }, for: .primaryActionTriggered)
+        return button
+    }
 }
