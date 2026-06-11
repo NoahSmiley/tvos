@@ -414,7 +414,7 @@ final class LiveTVHeroView: UIView {
         // the previewing channel keeps its video untouched).
         guard streamId != previewingStreamId else { return }
         previewTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 1_400_000_000)
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
             guard let self, !Task.isCancelled, self.currentStreamId == streamId,
                   self.previewingStreamId != streamId,
                   self.window != nil, self.isOnscreen else { return }

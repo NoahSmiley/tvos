@@ -460,8 +460,11 @@ final class JellyfinAPI {
                 of: #"&SubtitleStreamIndex=\d+"#, with: "", options: .regularExpression)
             transcoding = transcoding.replacingOccurrences(
                 of: #"&SubtitleMethod=\w+"#, with: "", options: .regularExpression)
+            // Make copy intent explicit — belt and suspenders over the
+            // profile conditions.
+            transcoding += "&AllowVideoStreamCopy=true&AllowAudioStreamCopy=true"
             if let negotiated = URL(string: transcoding, relativeTo: base)?.absoluteURL {
-                Log.info(.jellyfin, "negotiated: profile-matched HLS via PlaybackInfo (subs dropped)")
+                Log.info(.jellyfin, "negotiated: profile-matched HLS via PlaybackInfo (subs dropped, copy allowed)")
                 return negotiated
             }
         }

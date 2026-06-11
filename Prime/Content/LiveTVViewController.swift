@@ -430,10 +430,11 @@ final class LiveTVViewController: UIViewController {
                 }
                 categorySections = freshSections
 
-                // Live events: the provider's PPV/league-package tiers carry
-                // dedicated per-game feeds (NBA PASS, LIVE EVENTS, World Cup)
-                // that no channel lineup includes — during a finals game the
-                // actual broadcast often lives ONLY here.
+                // Live events load AFTER the page renders — ~25 category
+                // fetches were blocking first paint for up to 20s, and the
+                // parallel burst tripped the provider's anti-hammer (which
+                // then slowed every stream start). Paced 4-at-a-time in the
+                // background; the shelf pops in when ready.
                 let eventCatIds = allCats.filter { cat in
                     let u = cat.categoryName.uppercased()
                     let prefixOK = u.hasPrefix("US") || u.hasPrefix("NA")
@@ -442,22 +443,30 @@ final class LiveTVViewController: UIViewController {
                         || u.contains("PACKAGE") || u.contains("PASS") || u.contains(" VIP")
                     return prefixOK && kindOK
                 }.map(\.categoryId)
-                var freshEvents: [XtreamStream] = []
-                await withTaskGroup(of: [XtreamStream].self) { group in
-                    for cid in eventCatIds {
-                        group.addTask {
-                            (try? await XtreamAPI.shared.getLiveStreams(categoryId: cid)) ?? []
+                Task { [weak self] in
+                    var freshEvents: [XtreamStream] = []
+                    for chunk in stride(from: 0, to: eventCatIds.count, by: 4).map({
+                        Array(eventCatIds[$0..<min($0 + 4, eventCatIds.count)])
+                    }) {
+                        await withTaskGroup(of: [XtreamStream].self) { group in
+                            for cid in chunk {
+                                group.addTask {
+                                    (try? await XtreamAPI.shared.getLiveStreams(categoryId: cid)) ?? []
+                                }
+                            }
+                            for await streams in group {
+                                freshEvents.append(contentsOf: streams.filter { LiveEvents.isActive($0.name) })
+                            }
                         }
+                        try? await Task.sleep(nanoseconds: 200_000_000)
                     }
-                    for await chunk in group {
-                        freshEvents.append(contentsOf: chunk.filter { LiveEvents.isActive($0.name) })
-                    }
+                    guard let self else { return }
+                    var seenEventIds = Set<Int>()
+                    self.eventStreams = freshEvents
+                        .filter { seenEventIds.insert($0.streamId).inserted }
+                        .sorted { LiveEvents.sortKey($0.name) < LiveEvents.sortKey($1.name) }
+                    self.refreshEventsRow()
                 }
-                var seenEventIds = Set<Int>()
-                eventStreams = freshEvents
-                    .filter { seenEventIds.insert($0.streamId).inserted }
-                    .sorted { LiveEvents.sortKey($0.name) < LiveEvents.sortKey($1.name) }
-                refreshEventsRow()
 
                 // Resolve placeholder-logo fallbacks once, off-main, before
                 // any card exists — cells receive their answer at configure.
