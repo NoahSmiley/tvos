@@ -534,6 +534,11 @@ final class LiveTVPlayerViewController: UIViewController {
             text += " · \(mins)m left"
         }
         nowPlayingInfoLabel.text = text
+        // YouTube TV emphasis: the SHOW leads, the channel annotates.
+        nowPlayingInfoLabel.font = AppTheme.font(34, weight: .bold)
+        nowPlayingInfoLabel.textColor = .white
+        channelInfoLabel.font = AppTheme.font(22, weight: .semibold)
+        channelInfoLabel.textColor = UIColor(white: 0.6, alpha: 1)
     }
 
     // MARK: - Quality verification
@@ -785,6 +790,9 @@ final class LiveTVPlayerViewController: UIViewController {
     private let knob = UIView()
     private let behindLabel = UILabel()
     private let liveTick = UIView()
+    private let liveFill = UIView()
+    private let liveWord = UILabel()
+    private var liveFillWidth: NSLayoutConstraint?
     private var liveTickX: NSLayoutConstraint?
     private let startTimeLabel = UILabel()
     private let endTimeLabel = UILabel()
@@ -905,12 +913,24 @@ final class LiveTVPlayerViewController: UIViewController {
         behindLabel.translatesAutoresizingMaskIntoConstraints = false
         surfOverlay.addSubview(behindLabel)
 
-        // The red tick is LIVE; the knob is you. Their gap is how far
-        // behind the broadcast you are.
+        // YouTube TV grammar: accent fill to YOUR position, dim fill from
+        // you to the live boundary, gray for the unaired remainder, and a
+        // small LIVE label under the boundary.
+        liveFill.backgroundColor = UIColor(white: 1, alpha: 0.28)
+        liveFill.layer.cornerRadius = 2
+        liveFill.translatesAutoresizingMaskIntoConstraints = false
+        progressTrack.addSubview(liveFill)
+
         liveTick.backgroundColor = AppTheme.liveRed
         liveTick.layer.cornerRadius = 1.5
         liveTick.translatesAutoresizingMaskIntoConstraints = false
         surfOverlay.addSubview(liveTick)
+
+        liveWord.text = "LIVE"
+        liveWord.font = AppTheme.font(15, weight: .bold)
+        liveWord.textColor = AppTheme.liveRed
+        liveWord.translatesAutoresizingMaskIntoConstraints = false
+        surfOverlay.addSubview(liveWord)
 
         for label in [startTimeLabel, endTimeLabel] {
             label.font = AppTheme.font(19, weight: .semibold)
@@ -929,6 +949,13 @@ final class LiveTVPlayerViewController: UIViewController {
             liveTick.widthAnchor.constraint(equalToConstant: 4),
             liveTick.heightAnchor.constraint(equalToConstant: 22),
 
+            liveWord.centerXAnchor.constraint(equalTo: liveTick.centerXAnchor),
+            liveWord.topAnchor.constraint(equalTo: progressTrack.bottomAnchor, constant: 10),
+
+            liveFill.leadingAnchor.constraint(equalTo: progressFill.trailingAnchor),
+            liveFill.topAnchor.constraint(equalTo: progressTrack.topAnchor),
+            liveFill.bottomAnchor.constraint(equalTo: progressTrack.bottomAnchor),
+
             startTimeLabel.leadingAnchor.constraint(equalTo: progressTrack.leadingAnchor),
             startTimeLabel.topAnchor.constraint(equalTo: progressTrack.bottomAnchor, constant: 10),
             endTimeLabel.trailingAnchor.constraint(equalTo: progressTrack.trailingAnchor),
@@ -939,6 +966,8 @@ final class LiveTVPlayerViewController: UIViewController {
         ])
         liveTickX = liveTick.centerXAnchor.constraint(equalTo: progressTrack.leadingAnchor)
         liveTickX?.isActive = true
+        liveFillWidth = liveFill.widthAnchor.constraint(equalToConstant: 0)
+        liveFillWidth?.isActive = true
 
         NSLayoutConstraint.activate([
             surfOverlay.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -1052,7 +1081,8 @@ final class LiveTVPlayerViewController: UIViewController {
         if !isLive, let d = player?.currentItem?.duration.seconds, d.isFinite, d > 0 {
             return d / Double(trackWidth)
         }
-        if let program = currentEPGProgram(), program.end > program.start {
+        if let program = currentEPGProgram() ?? Self.clockBlockProgram(),
+           program.end > program.start {
             return program.end.timeIntervalSince(program.start) / Double(trackWidth)
         }
         if let range = player?.currentItem?.seekableTimeRanges.last?.timeRangeValue {
@@ -1096,6 +1126,19 @@ final class LiveTVPlayerViewController: UIViewController {
         return max(0, Date().timeIntervalSince(joinWall) - playedSeconds)
     }
 
+    /// The current half-hour block as an untitled program: broadcast TV
+    /// aligns to :00/:30, so this is the honest no-guide approximation of
+    /// "the show" — left edge 10:00, right edge 10:30.
+    private static func clockBlockProgram() -> LiveProgram? {
+        let cal = Calendar.current
+        var comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: Date())
+        comps.minute = (comps.minute ?? 0) >= 30 ? 30 : 0
+        comps.second = 0
+        guard let start = cal.date(from: comps) else { return nil }
+        return LiveProgram(title: "", desc: nil,
+                           start: start, end: start.addingTimeInterval(1800))
+    }
+
     /// Guide lookup chain: the playing stream may be a quality VARIANT
     /// whose id carries no guide data — fall back to the lineup channel
     /// this player was opened on, which is where the sweep keyed it.
@@ -1120,7 +1163,8 @@ final class LiveTVPlayerViewController: UIViewController {
         if isLive {
             let now = Date()
             let watching = watchingWallClock(item: item, range: range)
-            if let program = currentEPGProgram(), currentStream.hasArchive {
+            if let program = currentEPGProgram() ?? Self.clockBlockProgram(),
+               currentStream.hasArchive {
                 minOffset = program.start.timeIntervalSince(watching)
             }
             // Never scrub into the future.
@@ -1323,9 +1367,11 @@ final class LiveTVPlayerViewController: UIViewController {
             let fraction = max(0, min(1, current / duration))
             progressWidth?.constant = trackWidth * fraction
             liveTick.isHidden = true
+            liveWord.isHidden = true
+            liveFillWidth?.constant = 0
             stateBadge.isHidden = player?.timeControlStatus != .paused
-            startTimeLabel.text = Self.hms(current)
-            endTimeLabel.text = "-" + Self.hms(max(0, duration - current))
+            startTimeLabel.text = nil
+            endTimeLabel.text = "\(Self.hms(current)) / \(Self.hms(duration))"
             if abs(pendingScrub) > 1 {
                 behindLabel.text = String(format: "SEEK %@%d:%02d",
                                           pendingScrub < 0 ? "-" : "+",
@@ -1341,7 +1387,10 @@ final class LiveTVPlayerViewController: UIViewController {
             return
         }
         if let cached = currentProgram, cached.end <= Date() { currentProgram = nil }
-        let program = currentEPGProgram()
+        // No guide data? Synthesize the current half-hour block — TV aligns
+        // to :00/:30, so "10:23 sits 77% across a 10:00-10:30 bar" holds
+        // without knowing the show's name.
+        let program = currentEPGProgram() ?? Self.clockBlockProgram()
         if let program, program.end > program.start {
             // Track = the SHOW. Red tick = where live is in it; knob = you.
             let duration = program.end.timeIntervalSince(program.start)
@@ -1350,11 +1399,14 @@ final class LiveTVPlayerViewController: UIViewController {
             let watching = now.addingTimeInterval(-behindLive)
             let knobFrac = max(0, min(1, watching.timeIntervalSince(program.start) / duration))
             progressWidth?.constant = trackWidth * knobFrac
-            liveTick.isHidden = behindLive < 4
+            liveFillWidth?.constant = max(0, trackWidth * (liveFrac - knobFrac))
+            liveTick.isHidden = false
+            liveWord.isHidden = false
             liveTickX?.constant = trackWidth * liveFrac
-            startTimeLabel.text = timeFmt.string(from: program.start)
-            let minutesLeft = max(0, Int(program.end.timeIntervalSince(now) / 60))
-            endTimeLabel.text = "\(timeFmt.string(from: program.end)) · \(minutesLeft)m left"
+            startTimeLabel.text = nil
+            // YouTube TV readout: position into the show / show length.
+            let intoShow = max(0, watching.timeIntervalSince(program.start))
+            endTimeLabel.text = "\(Self.hms(intoShow)) / \(Self.hms(duration))"
         } else {
             // No guide data: a stable virtual window — LIVE pinned right,
             // the knob backed off by exactly how far behind you are. The
@@ -1363,10 +1415,14 @@ final class LiveTVPlayerViewController: UIViewController {
             let window = max(behindLive + 60, 120)
             let fraction = max(0, min(1, 1 - behindLive / window))
             progressWidth?.constant = trackWidth * fraction
+            liveFillWidth?.constant = max(0, trackWidth * (1 - fraction))
             liveTick.isHidden = behindLive < 4
+            liveWord.isHidden = false
             liveTickX?.constant = trackWidth
-            startTimeLabel.text = String(format: "-%d:%02d", Int(window) / 60, Int(window) % 60)
-            endTimeLabel.text = "LIVE"
+            startTimeLabel.text = nil
+            endTimeLabel.text = behindLive > 8
+                ? String(format: "-%d:%02d", Int(behindLive) / 60, Int(behindLive) % 60)
+                : nil
         }
 
         if scrubBase != nil {
