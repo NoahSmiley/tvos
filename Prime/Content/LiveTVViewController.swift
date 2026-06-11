@@ -992,40 +992,9 @@ final class LiveTVViewController: UIViewController {
     }
 
     @objc private func searchTapped() {
-        let alert = UIAlertController(title: "Search Channels", message: nil, preferredStyle: .alert)
-        alert.addTextField { field in
-            field.placeholder = "Channel name..."
-            field.text = self.searchQuery
-        }
-        alert.addAction(UIAlertAction(title: "Search", style: .default) { [weak self] _ in
-            guard let self else { return }
-            let query = alert.textFields?.first?.text ?? ""
-            self.searchQuery = query
-            self.applySearchFilter()
-            // With guide data, also surface PROGRAM matches ("find the game").
-            if !query.isEmpty, EPGStore.shared.hasData {
-                let programHits = EPGStore.shared.searchPrograms(query: query)
-                if !programHits.isEmpty {
-                    let results = LiveSearchResultsViewController(
-                        query: query,
-                        hits: programHits.compactMap { hit in
-                            self.resolveStream(hit.streamId).map { ($0, hit.program) }
-                        },
-                        onPlayLive: { [weak self] stream in self?.playStream(stream) },
-                        onPlayTimeshift: { [weak self] stream, program in
-                            self?.playTimeshift(stream, program: program)
-                        }
-                    )
-                    (self.parent as? RootViewController)?.showDetail(results)
-                }
-            }
-        })
-        alert.addAction(UIAlertAction(title: "Clear", style: .destructive) { [weak self] _ in
-            self?.searchQuery = ""
-            self?.applySearchFilter()
-        })
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        present(alert, animated: true)
+        // One search to rule them all — the navbar search now covers
+        // movies, shows, channels and programs.
+        (parent as? RootViewController)?.navigateTo(.search)
     }
 
     /// When the Guide or search results are pushed, THIS page is hidden —
