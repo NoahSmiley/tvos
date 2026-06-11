@@ -465,8 +465,15 @@ final class LiveTVPlayerViewController: UIViewController {
             // belongs on main (matches PlayerViewController's observer).
             let status = item.status
             Task { @MainActor in
-                if status == .readyToPlay { self?.player?.play() }
-                if status != .unknown { self?.spinner.stopAnimating() }
+                guard let self else { return }
+                if status == .readyToPlay {
+                    // Stable behind-live anchor: playhead position paired
+                    // with the wall clock at join.
+                    self.liveJoinWall = Date()
+                    self.liveJoinPosition = item.currentTime().seconds
+                    self.player?.play()
+                }
+                if status != .unknown { self.spinner.stopAnimating() }
             }
         }
 
@@ -1010,17 +1017,24 @@ final class LiveTVPlayerViewController: UIViewController {
               let item = player?.currentItem,
               let range = item.seekableTimeRanges.last?.timeRangeValue,
               range.duration.seconds > 10 else { return }
-        beginScrubIfNeeded()
+        _ = range
+        if gesture.state == .began { panAccumulator = 0 }
         let translation = gesture.translation(in: view).x
         gesture.setTranslation(.zero, in: view)
+        // Deadband: a thumb resting on the touch surface jitters a few
+        // points — that must never move the playhead.
+        panAccumulator += translation
+        guard abs(panAccumulator) > 14 else { return }
+        beginScrubIfNeeded()
         // Pixel-true: one point of swipe moves the knob one point on the
         // track, whatever time scale the track currently represents.
-        _ = range
         pendingScrub += Double(translation) * scrubSecondsPerPoint()
         clampScrubToBounds()
         surfTimer?.invalidate()
         refreshControlBar()
     }
+
+    private var panAccumulator: CGFloat = 0
 
     private static func hms(_ seconds: Double) -> String {
         let s = Int(seconds)
@@ -1049,6 +1063,30 @@ final class LiveTVPlayerViewController: UIViewController {
     /// moment its position 0 corresponds to — lets the program bar keep
     /// telling the truth across live and catch-up playback.
     private var timeshiftAnchor: Date?
+    private var liveJoinWall: Date?
+    private var liveJoinPosition: Double = 0
+
+    /// Seconds behind the live edge, from STABLE signals only — HLS
+    /// program-date-time when the playlist carries it, else the join
+    /// anchor. The seekable window is never consulted for display: this
+    /// provider's windows slide and flip between discontinuity ranges,
+    /// which had the knob wandering across the bar with no input.
+    private func stableBehindLive(item: AVPlayerItem) -> Double {
+        let position = scrubBase ?? item.currentTime().seconds
+        if let anchor = timeshiftAnchor {
+            return max(0, Date().timeIntervalSince(anchor.addingTimeInterval(position)))
+        }
+        if let pdt = item.currentDate() {
+            let offset = position - item.currentTime().seconds
+            return max(0, Date().timeIntervalSince(pdt.addingTimeInterval(offset)))
+        }
+        if let joinWall = liveJoinWall {
+            let wallElapsed = Date().timeIntervalSince(joinWall)
+            let played = position - liveJoinPosition
+            return max(0, wallElapsed - played)
+        }
+        return 0
+    }
 
     /// Scrub bounds. Live with guide data on an archive channel: the WHOLE
     /// program back to its start (commits beyond the buffer reconnect via
@@ -1074,12 +1112,7 @@ final class LiveTVPlayerViewController: UIViewController {
 
     /// Wall-clock time of the frame currently playing (or aimed at).
     private func watchingWallClock(item: AVPlayerItem, range: CMTimeRange) -> Date {
-        let position = scrubBase ?? item.currentTime().seconds
-        if let anchor = timeshiftAnchor {
-            return anchor.addingTimeInterval(position)
-        }
-        let liveEdge = range.start.seconds + range.duration.seconds
-        return Date().addingTimeInterval(-(liveEdge - position))
+        Date().addingTimeInterval(-stableBehindLive(item: item))
     }
 
     private func clampScrub(to range: CMTimeRange) {
@@ -1118,6 +1151,12 @@ final class LiveTVPlayerViewController: UIViewController {
         scanTimer?.invalidate()
         scanTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
             guard let self else { return }
+            guard self.isSurfVisible, self.scrubBase != nil else {
+                self.scanTimer?.invalidate()
+                self.scanTimer = nil
+                self.glideActive = false
+                return
+            }
             self.pendingScrub += self.scanDirection * self.scanSpeed / 30.0
             self.scanSpeed = min(240, self.scanSpeed * 1.06)
             self.clampScrubToBounds()
@@ -1150,7 +1189,11 @@ final class LiveTVPlayerViewController: UIViewController {
 
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         if presses.contains(where: { $0.type == .leftArrow || $0.type == .rightArrow }),
-           isSurfVisible, !stripVisible {
+           holdTimer != nil || glideActive || scanTimer != nil {
+            // Unconditional: if the bar hid between press and release, the
+            // old guard skipped this and the glide timer ran FOREVER,
+            // dragging the knob to the end of the bar in lockstep with the
+            // sliding clamp.
             arrowReleased()
         }
         super.pressesEnded(presses, with: event)
@@ -1247,12 +1290,8 @@ final class LiveTVPlayerViewController: UIViewController {
         // Frozen baseline while aiming; live position otherwise.
         let rawCurrent = (scrubBase ?? item.currentTime().seconds) + pendingScrub
         let current = timeshiftAnchor == nil ? max(bufferStart, min(liveEdge, rawCurrent)) : rawCurrent
-        let behindLive: Double
-        if let anchor = timeshiftAnchor {
-            behindLive = max(0, Date().timeIntervalSince(anchor.addingTimeInterval(current)))
-        } else {
-            behindLive = max(0, liveEdge - current)
-        }
+        // Display basis: stable wall-clock math, never the sliding window.
+        let behindLive = isLive ? max(0, stableBehindLive(item: item) - pendingScrub) : max(0, liveEdge - current)
 
         progressTrack.isHidden = false
         knob.isHidden = false
@@ -1282,14 +1321,19 @@ final class LiveTVPlayerViewController: UIViewController {
             }
             return
         }
+        if let cached = currentProgram, cached.end <= Date() {
+            // The show rolled over while the bar was up — re-resolve so the
+            // timeline doesn't sit clamped at 100%.
+            currentProgram = EPGStore.shared.current(forStream: currentStream.streamId)
+        }
         let program = currentProgram ?? EPGStore.shared.current(forStream: currentStream.streamId)
         if let program, program.end > program.start {
             // Track = the SHOW. Red tick = where live is in it; knob = you.
             let duration = program.end.timeIntervalSince(program.start)
             let now = Date()
             let liveFrac = max(0, min(1, now.timeIntervalSince(program.start) / duration))
-            let watchingWallClock = now.addingTimeInterval(-behindLive)
-            let knobFrac = max(0, min(1, watchingWallClock.timeIntervalSince(program.start) / duration))
+            let watching = now.addingTimeInterval(-behindLive)
+            let knobFrac = max(0, min(1, watching.timeIntervalSince(program.start) / duration))
             progressWidth?.constant = trackWidth * knobFrac
             liveTick.isHidden = behindLive < 4
             liveTickX?.constant = trackWidth * liveFrac
@@ -1297,14 +1341,16 @@ final class LiveTVPlayerViewController: UIViewController {
             let minutesLeft = max(0, Int(program.end.timeIntervalSince(now) / 60))
             endTimeLabel.text = "\(timeFmt.string(from: program.end)) · \(minutesLeft)m left"
         } else {
-            // No guide data: the track is the rewind buffer, live at the
-            // right edge.
-            let fraction = (current - bufferStart) / max(1, liveEdge - bufferStart)
+            // No guide data: a stable virtual window — LIVE pinned right,
+            // the knob backed off by exactly how far behind you are. The
+            // provider's seekable window is deliberately NOT an input here:
+            // it slides and flips between discontinuity ranges.
+            let window = max(behindLive + 60, 120)
+            let fraction = max(0, min(1, 1 - behindLive / window))
             progressWidth?.constant = trackWidth * fraction
             liveTick.isHidden = behindLive < 4
             liveTickX?.constant = trackWidth
-            startTimeLabel.text = String(format: "-%d:%02d", Int(liveEdge - bufferStart) / 60,
-                                         Int(liveEdge - bufferStart) % 60)
+            startTimeLabel.text = String(format: "-%d:%02d", Int(window) / 60, Int(window) % 60)
             endTimeLabel.text = "LIVE"
         }
 
@@ -1313,6 +1359,12 @@ final class LiveTVPlayerViewController: UIViewController {
                 self.surfOverlay.layoutIfNeeded()
             }
         }
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["PRIME_BAR_TRACE"] == "1" {
+            let frac = Double(progressWidth?.constant ?? 0) / Double(trackWidth)
+            Perf.mark(String(format: "bar frac=%.3f behind=%.1fs pending=%.1f", frac, behindLive, pendingScrub))
+        }
+        #endif
         if abs(pendingScrub) > 1 {
             behindLabel.text = String(format: "SEEK %@%d:%02d",
                                       pendingScrub < 0 ? "-" : "+",
