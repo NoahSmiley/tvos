@@ -82,9 +82,10 @@ final class LiveTVRowView: UIView {
 
     /// Replaces the row's channels. Clean names are computed once here, not
     /// per cell dequeue.
-    func setStreams(_ streams: [XtreamStream], fallbackIcons: [Int: URL]) {
+    func setStreams(_ streams: [XtreamStream], fallbackIcons: [Int: URL],
+                    names: ((XtreamStream) -> String)? = nil) {
         self.fallbackIcons = fallbackIcons
-        entries = streams.map { ($0, ChannelNames.clean($0.name)) }
+        entries = streams.map { ($0, names?($0) ?? ChannelNames.clean($0.name)) }
         streamIds = Set(streams.map(\.streamId))
         collectionView.reloadData()
     }

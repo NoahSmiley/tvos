@@ -181,6 +181,16 @@ final class PlayerViewController: AVPlayerViewController {
         qualityMonitor.attach(to: playerItem)
         customInfoViewControllers = [panel]
 
+        // Server-side proof for the verdict line: is the source bitstream
+        // passing through untouched, or is the server re-encoding?
+        if let itemId {
+            Task { [weak panel] in
+                try? await Task.sleep(nanoseconds: 6_000_000_000)
+                let direct = await JellyfinAPI.shared.fetchVideoDirect(itemId: itemId)
+                await MainActor.run { panel?.setServerVideoDirect(direct) }
+            }
+        }
+
         // Artwork loads async; append it to the info panel when it lands.
         if let info = infoItem {
             let artworkURL = info.bestPosterURL

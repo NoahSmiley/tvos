@@ -36,6 +36,10 @@ final class LiveTVViewController: UIViewController {
     private var favoritesRow: LiveTVRowView?
     private var recentsRow: LiveTVRowView?
     private var sectionRows: [LiveTVRowView] = []
+    private var eventsRow: LiveTVRowView?
+    /// Dedicated game/PPV feeds currently carrying an event — the finals
+    /// and playoff broadcasts the channel lineup can't see.
+    private var eventStreams: [XtreamStream] = []
     private var favoritesObserver: NSObjectProtocol?
 
     /// "On Now" billboard reflecting the focused channel — editorial text
@@ -426,6 +430,35 @@ final class LiveTVViewController: UIViewController {
                 }
                 categorySections = freshSections
 
+                // Live events: the provider's PPV/league-package tiers carry
+                // dedicated per-game feeds (NBA PASS, LIVE EVENTS, World Cup)
+                // that no channel lineup includes — during a finals game the
+                // actual broadcast often lives ONLY here.
+                let eventCatIds = allCats.filter { cat in
+                    let u = cat.categoryName.uppercased()
+                    let prefixOK = u.hasPrefix("US") || u.hasPrefix("NA")
+                        || u.hasPrefix("WORLD CUP") || u.hasPrefix("4K")
+                    let kindOK = u.contains("PPV") || u.contains("EVENT")
+                        || u.contains("PACKAGE") || u.contains("PASS") || u.contains(" VIP")
+                    return prefixOK && kindOK
+                }.map(\.categoryId)
+                var freshEvents: [XtreamStream] = []
+                await withTaskGroup(of: [XtreamStream].self) { group in
+                    for cid in eventCatIds {
+                        group.addTask {
+                            (try? await XtreamAPI.shared.getLiveStreams(categoryId: cid)) ?? []
+                        }
+                    }
+                    for await chunk in group {
+                        freshEvents.append(contentsOf: chunk.filter { LiveEvents.isActive($0.name) })
+                    }
+                }
+                var seenEventIds = Set<Int>()
+                eventStreams = freshEvents
+                    .filter { seenEventIds.insert($0.streamId).inserted }
+                    .sorted { LiveEvents.sortKey($0.name) < LiveEvents.sortKey($1.name) }
+                refreshEventsRow()
+
                 // Resolve placeholder-logo fallbacks once, off-main, before
                 // any card exists — cells receive their answer at configure.
                 let order = Self.sectionOrder.map { $0.name }
@@ -543,6 +576,12 @@ final class LiveTVViewController: UIViewController {
         sectionViews.append(recents)
         recentsRow = recents
         refreshRecentsRow()
+
+        let events = makeRow(title: "Live Events")
+        contentStack.addArrangedSubview(events)
+        sectionViews.append(events)
+        eventsRow = events
+        refreshEventsRow()
 
         for section in categorySections {
             let row = makeRow(title: section.name)
@@ -691,13 +730,22 @@ final class LiveTVViewController: UIViewController {
     private func applySearchFilter() {
         let q = searchQuery.lowercased()
         for (section, row) in zip(categorySections, sectionRows) {
-            let filtered = q.isEmpty
+            var filtered = q.isEmpty
                 ? section.streams
                 : section.streams.filter { ChannelNames.clean($0.name).lowercased().contains(q) }
+            if section.name == "4K Ultra HD" {
+                // The 4K shelf is a promise: a feed the decoder has measured
+                // below 4K doesn't belong on it, whatever its name claims.
+                filtered = filtered.filter { stream in
+                    guard let v = VerifiedQualityStore.lookup(streamId: stream.streamId) else { return true }
+                    return v.rank <= 0.5
+                }
+            }
             row.setStreams(filtered, fallbackIcons: fallbackIcons)
             row.isHidden = filtered.isEmpty
             row.applyEPG(epgCache)
         }
+        refreshEventsRow()
     }
 
     /// Recents change on every play; only this row's data moves.
@@ -905,10 +953,81 @@ final class LiveTVViewController: UIViewController {
         }
         presentationHost.present(playerVC, animated: true)
     }
+
+    /// Live Events shelf: searchable by raw name and parsed title, hidden
+    /// when nothing is on.
+    private func refreshEventsRow() {
+        guard let row = eventsRow else { return }
+        let q = searchQuery.lowercased()
+        let visible = q.isEmpty ? eventStreams : eventStreams.filter {
+            $0.name.lowercased().contains(q)
+                || LiveEvents.displayName($0.name).lowercased().contains(q)
+        }
+        row.setStreams(visible, fallbackIcons: fallbackIcons,
+                       names: { LiveEvents.displayName($0.name) })
+        row.isHidden = visible.isEmpty
+    }
 }
 
 extension LiveTVViewController: UIScrollViewDelegate {
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         updateHeroVisibility()
+    }
+}
+
+
+// MARK: - Live events
+
+/// Detection and labeling for the provider's per-game event feeds. Their
+/// names ARE the schedule: "LIVE | NYK - KNICKS VS SAS - SPURS | Wed 10 Jun
+/// 19:30 EDT (US) | …", "NBA 01 : Spurs @ Knicks // ET Mon 7:15pm",
+/// "LIVE EVENT 01 - 5:30pm Money in the Bank". Empty slots ("NBA 02 :",
+/// "- NO EVENT STREAMING -") stay hidden.
+enum LiveEvents {
+
+    private static let junk = ["NO EVENT", "COMING SOON", "#####", "OFF AIR",
+                               "ENDED", "NO SIGNAL", "NOT AVAILABLE"]
+
+    static func isActive(_ name: String) -> Bool {
+        let u = name.uppercased().trimmingCharacters(in: .whitespaces)
+        for j in junk where u.contains(j) { return false }
+        if u.hasPrefix("LIVE |") || u.hasPrefix("LIVE|") { return true }
+        if u.hasPrefix("LIVE EVENT"), u.count > 16 { return true }
+        if let r = u.range(of: #"^[A-Z+ ]{2,10}\d{1,3} ?: *"#, options: .regularExpression) {
+            return !u[r.upperBound...].trimmingCharacters(in: .whitespaces).isEmpty
+        }
+        if u.range(of: #"^[A-Z]{2,8} \| ?\d{1,3} ?- ?\S"#, options: .regularExpression) != nil {
+            return true
+        }
+        return false
+    }
+
+    /// "LIVE |"-tier feeds (in progress now) lead the shelf.
+    static func sortKey(_ name: String) -> String {
+        let u = name.uppercased()
+        return (u.hasPrefix("LIVE |") || u.hasPrefix("LIVE|") ? "0" : "1") + u
+    }
+
+    /// Card title parsed from the feed name: matchup first, kickoff second.
+    static func displayName(_ name: String) -> String {
+        let u = name.uppercased()
+        if u.hasPrefix("LIVE |") || u.hasPrefix("LIVE|") {
+            let segs = name.components(separatedBy: "|")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+            if segs.count >= 3 { return "\(segs[1]) · \(segs[2])" }
+            if segs.count == 2 { return segs[1] }
+        }
+        if u.hasPrefix("LIVE EVENT"), let dash = name.range(of: " - ") {
+            return String(name[dash.upperBound...])
+        }
+        if let r = name.range(of: #"^[A-Za-z+ ]{2,10}\d{1,3} ?: *"#,
+                              options: [.regularExpression, .caseInsensitive]) {
+            let payload = String(name[r.upperBound...])
+            let parts = payload.components(separatedBy: "//")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+            let et = parts.dropFirst().first(where: { $0.uppercased().hasPrefix("ET ") })
+            return et.map { "\(parts[0]) · \($0)" } ?? parts[0]
+        }
+        return ChannelNames.clean(name)
     }
 }

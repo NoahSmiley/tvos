@@ -340,6 +340,28 @@ final class JellyfinAPI {
         return getHLSRemuxURL(itemId: itemId)
     }
 
+    /// Asks the server how it is actually delivering the item: nil result =
+    /// session not found yet; (true) = video bitstream passed through
+    /// untouched (direct/remux); (false) = server-side re-encode.
+    func fetchVideoDirect(itemId: String) async -> Bool? {
+        guard let token = accessToken, let base = streamBaseURL,
+              var comps = URLComponents(url: base, resolvingAgainstBaseURL: false) else { return nil }
+        comps.path = "/Sessions"
+        comps.queryItems = [URLQueryItem(name: "api_key", value: token)]
+        guard let url = comps.url else { return nil }
+        struct Session: Codable {
+            struct Item: Codable { let Id: String? }
+            struct Transcoding: Codable { let IsVideoDirect: Bool? }
+            let NowPlayingItem: Item?
+            let TranscodingInfo: Transcoding?
+        }
+        guard let (data, _) = try? await URLSession.shared.data(from: url),
+              let sessions = try? JSONDecoder().decode([Session].self, from: data),
+              let mine = sessions.first(where: { $0.NowPlayingItem?.Id == itemId }) else { return nil }
+        // No TranscodingInfo at all = direct play; otherwise trust its flag.
+        return mine.TranscodingInfo?.IsVideoDirect ?? true
+    }
+
     /// Jellyfin's playback-tracking endpoints require a stable PlaySessionId,
     /// the MediaSourceId being played, and a PlayMethod ("Transcode" for our
     /// HLS path). Without these the server logs the activity but does NOT

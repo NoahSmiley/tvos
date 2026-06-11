@@ -180,12 +180,19 @@ enum VerifiedQualityStore {
         lock.lock(); defer { lock.unlock() }
         var map = all()
         let key = String(streamId)
-        // Don't thrash UserDefaults on every 2s sample: rewrite only when
-        // the shape of the measurement changes or the old one is a day old.
-        if let existing = map[key], existing.width == m.width, existing.height == m.height,
-           existing.videoCodec != nil || m.videoCodec == nil,
-           existing.fps > 0 || m.fps <= 0,
-           Date().timeIntervalSince(existing.at) < 86_400 { return }
+        if let existing = map[key] {
+            let fresh = Date().timeIntervalSince(existing.at) < 7 * 86_400
+            // A proven measurement can only be RAISED while fresh: ABR
+            // startup rungs, congestion dips, and the small billboard
+            // preview layer must never demote a feed the decoder has
+            // already maxed out. Downgrades only land once the proof ages.
+            if fresh, m.width * m.height < existing.width * existing.height { return }
+            // Same shape: rewrite only to backfill codec/fps or daily.
+            if fresh, m.width == existing.width, m.height == existing.height,
+               existing.videoCodec != nil || m.videoCodec == nil,
+               existing.fps >= m.fps,
+               Date().timeIntervalSince(existing.at) < 86_400 { return }
+        }
         map[key] = VerifiedMeasurement(
             width: m.width, height: m.height, fps: m.fps,
             videoCodec: m.videoCodec, dynamicRange: m.dynamicRange,
@@ -292,11 +299,18 @@ enum ChannelFeeds {
         feeds = feeds.filter { seen.insert($0.stream.streamId).inserted }
         // Measured truth dominates: a feed verified at 1080p outranks one
         // verified at 720p regardless of names; an unmeasured "4K" claim
-        // still sorts high so it gets probed (and demoted if it lied), and
-        // on equal rank the verified feed wins.
+        // still sorts high so it gets probed (and demoted if it lied). On
+        // equal rank, prefer the UNKNOWN feed — probing it either finds
+        // something better or verifies it away; settling early on a known-
+        // mediocre feed would leave quality on the table forever. Among
+        // fully verified peers, higher frame rate then delivered bitrate.
         feeds.sort {
             if $0.effectiveRank != $1.effectiveRank { return $0.effectiveRank < $1.effectiveRank }
-            if $0.isVerified != $1.isVerified { return $0.isVerified }
+            if $0.isVerified != $1.isVerified { return !$0.isVerified }
+            if let a = $0.verified, let b = $1.verified {
+                if a.fps != b.fps { return a.fps > b.fps }
+                if a.deliveredMbps != b.deliveredMbps { return a.deliveredMbps > b.deliveredMbps }
+            }
             return $0.stream.name < $1.stream.name
         }
         return feeds
@@ -540,6 +554,10 @@ final class QualityInfoViewController: UIViewController {
     private let declaredValue = QualityRow("Stream declares")
     private let deliveredValue = QualityRow("Delivered (measured)")
     private let droppedValue = QualityRow("Dropped frames")
+    private let serverPathValue = QualityRow("Server path")
+    /// Server-confirmed delivery path (Jellyfin Sessions API): true = the
+    /// source video bitstream is passed through untouched.
+    private var serverVideoDirect: Bool?
     private let claimLabel = UILabel()
     private let verdictDot = UIView()
     private let verdictLabel = UILabel()
@@ -559,7 +577,7 @@ final class QualityInfoViewController: UIViewController {
         let columns = UIStackView(arrangedSubviews: [
             makeColumn("Video", rows: [resolutionValue, frameRateValue, codecValue, rangeValue]),
             makeColumn("Audio", rows: [audioFormatValue, audioChannelsValue, sampleRateValue]),
-            makeColumn("Delivery", rows: [declaredValue, deliveredValue, droppedValue])
+            makeColumn("Delivery", rows: [declaredValue, deliveredValue, droppedValue, serverPathValue])
         ])
         columns.axis = .horizontal
         columns.distribution = .fillEqually
@@ -613,6 +631,13 @@ final class QualityInfoViewController: UIViewController {
         if isViewLoaded { render() }
     }
 
+    /// Server's own answer for how it is delivering the video (Jellyfin
+    /// Sessions API) — cross-checks the client-side measurement.
+    func setServerVideoDirect(_ direct: Bool?) {
+        serverVideoDirect = direct
+        if isViewLoaded { render() }
+    }
+
     private func render() {
         let q = measured
         if q.hasVideo {
@@ -635,6 +660,11 @@ final class QualityInfoViewController: UIViewController {
         declaredValue.set(q.indicatedMbps > 0 ? String(format: "%.1f Mb/s", q.indicatedMbps) : "—")
         deliveredValue.set(q.deliveredMbps > 0 ? String(format: "%.1f Mb/s", q.deliveredMbps) : "Measuring…")
         droppedValue.set("\(q.droppedFrames)")
+        switch serverVideoDirect {
+        case .some(true): serverPathValue.set("Direct — bitstream untouched")
+        case .some(false): serverPathValue.set("Re-encoding")
+        case .none: serverPathValue.set("—")
+        }
 
         if let claimed {
             claimLabel.text = "\(claimed.sourceLabel):  \(claimed.summary)"
@@ -661,15 +691,23 @@ final class QualityInfoViewController: UIViewController {
 
         // VOD: exact pixel reconciliation against the file analysis.
         if let claimed, let cw = claimed.width, let ch = claimed.height, cw > 0 {
+            if serverVideoDirect == false {
+                return ("The server is re-encoding this stream (currently \(m.width) × \(m.height)). " +
+                        "Original is \(cw) × \(ch).", amber)
+            }
             if m.width >= Int(Double(cw) * 0.98) {
-                var note = "Verified original quality — decoding \(m.width) × \(m.height)"
-                if let codec = claimed.videoCodec, let mCodec = m.videoCodec,
-                   mCodec.localizedCaseInsensitiveContains(codec) || codec.localizedCaseInsensitiveContains(mCodec) {
-                    note += ", codec matches the source file"
+                let codecMatches = claimed.videoCodec.flatMap { c in
+                    m.videoCodec.map { $0.localizedCaseInsensitiveContains(c) || c.localizedCaseInsensitiveContains($0) }
+                } ?? false
+                if serverVideoDirect == true {
+                    return ("Original quality — the source file's video bitstream is playing untouched " +
+                            "(\(m.width) × \(m.height), no re-encode; server-confirmed).", green)
                 }
+                var note = "Original quality verified — \(m.width) × \(m.height), full source resolution"
+                if codecMatches { note += ", same codec as the file (bitstream copy, no re-encode)" }
                 return (note + ".", green)
             }
-            return ("Reduced from source — decoding \(m.width) × \(m.height), file is \(cw) × \(ch). " +
+            return ("Reduced from source — playing \(m.width) × \(m.height), file is \(cw) × \(ch). " +
                     "The server is re-encoding (remote quality cap).", amber)
         }
 

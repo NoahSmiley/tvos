@@ -247,7 +247,9 @@ final class LiveTVPlayerViewController: AVPlayerViewController {
             let feeds = ChannelFeeds.variants(of: currentStream,
                                               in: XtreamAPI.shared.cachedCatalog())
             if let better = feeds.first(where: {
-                $0.stream.streamId != currentStream.streamId && $0.effectiveRank < measured.feedRank
+                $0.stream.streamId != currentStream.streamId &&
+                ($0.effectiveRank < measured.feedRank ||
+                 (!$0.isVerified && $0.effectiveRank <= measured.feedRank))
             }) {
                 autoAdvancesLeft -= 1
                 showPill("  ● Labeled \(ChannelFeeds.qualityTag(for: currentStream.name).0), measured \(cls) — switching to \(better.displayLabel)  ")

@@ -11,6 +11,10 @@ final class HomeViewController: UIViewController {
     /// De-dupes items fed into the hero and caps how many it cycles through.
     private var heroItems: [JellyfinItem] = []
     private var heroSeenIds = Set<String>()
+    /// One seed per launch: the hero deck shuffles into a fresh order on
+    /// every app open (it used to lead with the same item every time), but
+    /// stays stable across the staggered row arrivals within a session.
+    private let heroOrderSeed = UInt64.random(in: .min ... .max)
 
     private var continueWatchingRow: MediaRowView?
     private var latestMoviesRow: MediaRowView?
@@ -333,14 +337,15 @@ final class HomeViewController: UIViewController {
     // MARK: - Hero
 
     /// Feeds fresh items into the hero, preferring those with backdrop art and
-    /// avoiding duplicates. Caps at 6 so the auto-cycle stays snappy.
+    /// avoiding duplicates. Caps at 8 so the auto-cycle stays snappy.
     private func populateHero(from items: [JellyfinItem]) {
         let additions = items.filter { heroSeenIds.insert($0.id).inserted }
         guard !additions.isEmpty else { return }
         heroItems.append(contentsOf: additions)
-        heroItems = Array(heroItems.prefix(6))
+        heroItems = Array(heroItems.prefix(8))
         heroBanner.isHidden = false
-        heroBanner.setItems(heroItems)
+        var rng = SeededRandom(seed: heroOrderSeed)
+        heroBanner.setItems(heroItems.shuffled(using: &rng))
         // The page is focusable now — end the boot state (focus moves off
         // the collapsed rail onto the hero).
         (parent as? RootViewController)?.contentDidBecomeFocusable()
@@ -526,5 +531,19 @@ extension HomeViewController {
         RecentChannels.record(stream)
         let playerVC = PlayerViewController(streamURL: url, itemId: nil, title: cleanName, startPositionTicks: 0)
         present(playerVC, animated: true)
+    }
+}
+
+/// Deterministic RNG (SplitMix64): random hero order per launch, stable
+/// within one session as rows arrive.
+private struct SeededRandom: RandomNumberGenerator {
+    private var state: UInt64
+    init(seed: UInt64) { state = seed }
+    mutating func next() -> UInt64 {
+        state &+= 0x9E3779B97F4A7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+        z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+        return z ^ (z >> 31)
     }
 }
