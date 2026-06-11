@@ -126,7 +126,7 @@ final class LiveTVPlayerViewController: UIViewController {
             focusAnchor.widthAnchor.constraint(equalToConstant: 2),
             focusAnchor.heightAnchor.constraint(equalToConstant: 2),
             focusAnchor.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            focusAnchor.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -4)
+            focusAnchor.centerYAnchor.constraint(equalTo: view.centerYAnchor)
         ])
 
         setupSurfOverlay()
@@ -282,7 +282,7 @@ final class LiveTVPlayerViewController: UIViewController {
                 playPausePressed()
                 return
             }
-            if press.type == .select, !isPanelVisible {
+            if press.type == .select, !isPanelVisible, !chipsFocused {
                 if isSurfVisible, !stripVisible {
                     if abs(pendingScrub) > 2 { commitScrub() }
                     else { playPausePressed() }
@@ -292,14 +292,27 @@ final class LiveTVPlayerViewController: UIViewController {
                 return
             }
             if press.type == .leftArrow || press.type == .rightArrow,
-               isSurfVisible, !stripVisible {
+               isSurfVisible, !stripVisible, !chipsFocused {
                 arrowPressed(direction: press.type == .rightArrow ? 1 : -1)
                 return
             }
-            // D-pad reaches the panels — swipes stay as alternates, but
-            // presses are the one input path that never flakes.
+            // DOWN: summon the bar, then hand focus to the chip row.
             if press.type == .downArrow, !isPanelVisible, !stripVisible {
-                showPanel()
+                if !isSurfVisible { showSurf(withStrip: false) }
+                if !chipsFocused {
+                    wantChipsFocus = true
+                    setNeedsFocusUpdate()
+                    updateFocusIfNeeded()
+                }
+                surfTimer?.invalidate()
+                scheduleSurfHide()
+                return
+            }
+            // UP from the chips returns to the playback surface.
+            if press.type == .upArrow, chipsFocused {
+                wantChipsFocus = false
+                setNeedsFocusUpdate()
+                updateFocusIfNeeded()
                 return
             }
             if press.type == .upArrow, !isPanelVisible, isLive, !stripVisible {
@@ -670,6 +683,18 @@ final class LiveTVPlayerViewController: UIViewController {
         tracksPanel.view.isHidden = true
     }
 
+    @objc private func qualityChipTapped() { openPanel(focusing: qualityTab); showQualityTab() }
+    @objc private func feedsChipTapped() { openPanel(focusing: feedsTab); showFeedsTab() }
+    @objc private func tracksChipTapped() { openPanel(focusing: tracksTab); showTracksTab() }
+
+    private var panelPreferredTab: FocusableButton?
+
+    private func openPanel(focusing tab: FocusableButton) {
+        wantChipsFocus = false
+        panelPreferredTab = tab
+        showPanel()
+    }
+
     @objc private func showQualityTab() {
         qualityPanel?.view.isHidden = false
         feedsPanel?.view.isHidden = true
@@ -703,6 +728,7 @@ final class LiveTVPlayerViewController: UIViewController {
     private func hidePanel() {
         guard isPanelVisible else { return }
         isPanelVisible = false
+        panelPreferredTab = nil
         UIView.animate(withDuration: 0.3, animations: { self.panelContainer.alpha = 0 }) { _ in
             if !self.isPanelVisible { self.panelContainer.isHidden = true }
         }
@@ -712,7 +738,8 @@ final class LiveTVPlayerViewController: UIViewController {
     override var preferredFocusEnvironments: [UIFocusEnvironment] {
         if let card = upNextCard, card.superview != nil { return [card] }
         if !skipIntroButton.isHidden { return [skipIntroButton] }
-        if isPanelVisible { return [qualityTab] }
+        if isPanelVisible { return [panelPreferredTab ?? qualityTab] }
+        if wantChipsFocus, isSurfVisible { return [qualityChip] }
         if isSurfVisible, stripVisible { return [surfStack] }
         return [focusAnchor]
     }
@@ -806,6 +833,18 @@ final class LiveTVPlayerViewController: UIViewController {
     private var liveTickX: NSLayoutConstraint?
     private let startTimeLabel = UILabel()
     private let endTimeLabel = UILabel()
+    private let chipsRow = UIStackView()
+    private let qualityChip = FocusableButton()
+    private let feedsChip = FocusableButton()
+    private let tracksChip = FocusableButton()
+
+    private var chipsFocused: Bool {
+        guard let focused = UIScreen.main.focusedView else { return false }
+        return focused.isDescendant(of: chipsRow)
+    }
+    /// Deterministic focus hand-off into the chip row — the geometric
+    /// search from the center anchor doesn't find buttons at bottom-left.
+    private var wantChipsFocus = false
     private let trackWidth: CGFloat = 1800
     /// Uncommitted scrub offset in seconds (swipe or arrows while the bar
     /// is up); select commits the seek, anything near zero toggles pause.
@@ -892,7 +931,7 @@ final class LiveTVPlayerViewController: UIViewController {
         NSLayoutConstraint.activate([
             progressTrack.leadingAnchor.constraint(equalTo: surfOverlay.leadingAnchor, constant: 60),
             progressTrack.trailingAnchor.constraint(equalTo: surfOverlay.trailingAnchor, constant: -60),
-            progressTrack.bottomAnchor.constraint(equalTo: surfOverlay.bottomAnchor, constant: -36),
+            progressTrack.bottomAnchor.constraint(equalTo: surfOverlay.bottomAnchor, constant: -96),
             progressTrack.heightAnchor.constraint(equalToConstant: 4),
 
             progressFill.leadingAnchor.constraint(equalTo: progressTrack.leadingAnchor),
@@ -942,6 +981,21 @@ final class LiveTVPlayerViewController: UIViewController {
         liveWord.translatesAutoresizingMaskIntoConstraints = false
         surfOverlay.addSubview(liveWord)
 
+        qualityChip.style(title: "Quality", icon: "checkmark.seal", isPrimary: false)
+        feedsChip.style(title: "Feeds", icon: "antenna.radiowaves.left.and.right", isPrimary: false)
+        tracksChip.style(title: "Audio", icon: "captions.bubble", isPrimary: false)
+        qualityChip.addTarget(self, action: #selector(qualityChipTapped), for: .primaryActionTriggered)
+        feedsChip.addTarget(self, action: #selector(feedsChipTapped), for: .primaryActionTriggered)
+        tracksChip.addTarget(self, action: #selector(tracksChipTapped), for: .primaryActionTriggered)
+        feedsChip.isHidden = !isLive
+        chipsRow.axis = .horizontal
+        chipsRow.spacing = 14
+        chipsRow.addArrangedSubview(qualityChip)
+        chipsRow.addArrangedSubview(feedsChip)
+        chipsRow.addArrangedSubview(tracksChip)
+        chipsRow.translatesAutoresizingMaskIntoConstraints = false
+        surfOverlay.addSubview(chipsRow)
+
         for label in [startTimeLabel, endTimeLabel] {
             label.font = AppTheme.font(19, weight: .semibold)
             label.textColor = UIColor(white: 0.65, alpha: 1)
@@ -972,7 +1026,10 @@ final class LiveTVPlayerViewController: UIViewController {
             endTimeLabel.topAnchor.constraint(equalTo: progressTrack.bottomAnchor, constant: 10),
 
             behindLabel.leadingAnchor.constraint(equalTo: progressTrack.leadingAnchor),
-            behindLabel.bottomAnchor.constraint(equalTo: progressTrack.topAnchor, constant: -18)
+            behindLabel.bottomAnchor.constraint(equalTo: progressTrack.topAnchor, constant: -18),
+
+            chipsRow.leadingAnchor.constraint(equalTo: progressTrack.leadingAnchor),
+            chipsRow.topAnchor.constraint(equalTo: progressTrack.bottomAnchor, constant: 14)
         ])
         liveTickX = liveTick.centerXAnchor.constraint(equalTo: progressTrack.leadingAnchor)
         liveTickX?.isActive = true
@@ -1546,6 +1603,7 @@ final class LiveTVPlayerViewController: UIViewController {
 
     private func hideSurf() {
         isSurfVisible = false
+        wantChipsFocus = false
         barTimer?.invalidate()
         surfTimer?.invalidate()
         UIView.animate(withDuration: 0.3, animations: {
@@ -1560,8 +1618,9 @@ final class LiveTVPlayerViewController: UIViewController {
         surfTimer?.invalidate()
         surfTimer = Timer.scheduledTimer(withTimeInterval: 8, repeats: false) { [weak self] _ in
             guard let self else { return }
-            // Never hide out from under a paused player or a half-made scrub.
-            if self.player?.timeControlStatus == .paused || abs(self.pendingScrub) > 1 {
+            // Never hide out from under a paused player, a half-made
+            // scrub, or someone navigating the chip row.
+            if self.player?.timeControlStatus == .paused || abs(self.pendingScrub) > 1 || self.chipsFocused {
                 self.scheduleSurfHide()
                 return
             }
