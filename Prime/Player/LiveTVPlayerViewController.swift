@@ -249,7 +249,8 @@ final class LiveTVPlayerViewController: UIViewController {
             }
             if press.type == .leftArrow || press.type == .rightArrow,
                isSurfVisible, !stripVisible {
-                pendingScrub += press.type == .rightArrow ? 15 : -15
+                beginScrubIfNeeded()
+                pendingScrub += press.type == .rightArrow ? 10 : -10
                 surfTimer?.invalidate()
                 refreshControlBar()
                 return
@@ -301,6 +302,7 @@ final class LiveTVPlayerViewController: UIViewController {
 
         // Update channel info on overlay
         pendingScrub = 0
+        scrubBase = nil
         currentProgram = nil
         channelInfoLabel.text = cleanName(stream)
         nowPlayingInfoLabel.text = "Loading..."
@@ -561,9 +563,17 @@ final class LiveTVPlayerViewController: UIViewController {
     private var progressWidth: NSLayoutConstraint?
     private let knob = UIView()
     private let behindLabel = UILabel()
+    private let liveTick = UIView()
+    private var liveTickX: NSLayoutConstraint?
+    private let startTimeLabel = UILabel()
+    private let endTimeLabel = UILabel()
+    private let trackWidth: CGFloat = 1800
     /// Uncommitted scrub offset in seconds (swipe or arrows while the bar
     /// is up); select commits the seek, anything near zero toggles pause.
     private var pendingScrub: Double = 0
+    /// Scrubbing freezes playback and aims against this captured position —
+    /// otherwise the playhead drifts forward under the user mid-aim.
+    private var scrubBase: Double?
     private let clockLabel = UILabel()
     private let stateBadge = UILabel()
     private var barTimer: Timer?
@@ -674,15 +684,40 @@ final class LiveTVPlayerViewController: UIViewController {
         behindLabel.translatesAutoresizingMaskIntoConstraints = false
         surfOverlay.addSubview(behindLabel)
 
+        // The red tick is LIVE; the knob is you. Their gap is how far
+        // behind the broadcast you are.
+        liveTick.backgroundColor = AppTheme.liveRed
+        liveTick.layer.cornerRadius = 1.5
+        liveTick.translatesAutoresizingMaskIntoConstraints = false
+        surfOverlay.addSubview(liveTick)
+
+        for label in [startTimeLabel, endTimeLabel] {
+            label.font = AppTheme.font(19, weight: .semibold)
+            label.textColor = UIColor(white: 0.65, alpha: 1)
+            label.translatesAutoresizingMaskIntoConstraints = false
+            surfOverlay.addSubview(label)
+        }
+
         NSLayoutConstraint.activate([
             knob.centerYAnchor.constraint(equalTo: progressTrack.centerYAnchor),
             knob.centerXAnchor.constraint(equalTo: progressFill.trailingAnchor),
             knob.widthAnchor.constraint(equalToConstant: 18),
             knob.heightAnchor.constraint(equalToConstant: 18),
 
+            liveTick.centerYAnchor.constraint(equalTo: progressTrack.centerYAnchor),
+            liveTick.widthAnchor.constraint(equalToConstant: 4),
+            liveTick.heightAnchor.constraint(equalToConstant: 22),
+
+            startTimeLabel.leadingAnchor.constraint(equalTo: progressTrack.leadingAnchor),
+            startTimeLabel.topAnchor.constraint(equalTo: progressTrack.bottomAnchor, constant: 10),
+            endTimeLabel.trailingAnchor.constraint(equalTo: progressTrack.trailingAnchor),
+            endTimeLabel.topAnchor.constraint(equalTo: progressTrack.bottomAnchor, constant: 10),
+
             behindLabel.leadingAnchor.constraint(equalTo: progressTrack.leadingAnchor),
             behindLabel.bottomAnchor.constraint(equalTo: progressTrack.topAnchor, constant: -18)
         ])
+        liveTickX = liveTick.centerXAnchor.constraint(equalTo: progressTrack.leadingAnchor)
+        liveTickX?.isActive = true
 
         NSLayoutConstraint.activate([
             surfOverlay.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -762,11 +797,23 @@ final class LiveTVPlayerViewController: UIViewController {
               let item = player?.currentItem,
               let range = item.seekableTimeRanges.last?.timeRangeValue,
               range.duration.seconds > 10 else { return }
+        _ = range
+        beginScrubIfNeeded()
         let translation = gesture.translation(in: view).x
         gesture.setTranslation(.zero, in: view)
-        pendingScrub += Double(translation / 1900) * range.duration.seconds * 0.5
+        // Fixed rate: a full swipe across the remote = 90 seconds. Buffer
+        // size must never change how far a thumb-flick jumps.
+        pendingScrub += Double(translation / 1900) * 90
         surfTimer?.invalidate()
         refreshControlBar()
+    }
+
+    /// First scrub input pauses playback and captures the aim baseline —
+    /// the knob must not drift forward under the user mid-aim.
+    private func beginScrubIfNeeded() {
+        guard scrubBase == nil else { return }
+        scrubBase = player?.currentItem?.currentTime().seconds
+        if player?.timeControlStatus != .paused { player?.pause() }
     }
 
     @objc private func handleSwipeUp() {
@@ -823,40 +870,61 @@ final class LiveTVPlayerViewController: UIViewController {
         }
         stateBadge.backgroundColor = paused ? UIColor(white: 0.25, alpha: 1) : AppTheme.liveRed
 
-        // The slider is the live buffer window: playhead = where you are,
-        // right edge = the live edge. Scrubbing shifts the playhead before
-        // the seek is committed with select.
-        if let item = player?.currentItem,
-           let range = item.seekableTimeRanges.last?.timeRangeValue,
-           range.duration.seconds > 10 {
-            let start = range.start.seconds
-            let end = start + range.duration.seconds
-            let current = max(start, min(end, item.currentTime().seconds + pendingScrub))
-            let fraction = (current - start) / max(1, end - start)
-            progressTrack.isHidden = false
-            knob.isHidden = false
-            progressWidth?.constant = (1920 - 120) * fraction
-            let behind = end - current
-            if abs(pendingScrub) > 1 {
-                behindLabel.text = String(format: "SEEK %@%d:%02d",
-                                          pendingScrub < 0 ? "-" : "+",
-                                          Int(abs(pendingScrub)) / 60, Int(abs(pendingScrub)) % 60)
-            } else if behind > 8 {
-                behindLabel.text = String(format: "-%d:%02d", Int(behind) / 60, Int(behind) % 60)
-            } else {
-                behindLabel.text = nil
-            }
-        } else if let program = currentProgram ?? EPGStore.shared.current(forStream: currentStream.streamId) {
-            let total = program.end.timeIntervalSince(program.start)
-            let done = Date().timeIntervalSince(program.start)
-            let fraction = total > 0 ? max(0, min(1, done / total)) : 0
-            progressTrack.isHidden = false
-            knob.isHidden = true
-            behindLabel.text = nil
-            progressWidth?.constant = (1920 - 120) * fraction
-        } else {
+        guard let item = player?.currentItem,
+              let range = item.seekableTimeRanges.last?.timeRangeValue,
+              range.duration.seconds > 10 else {
             progressTrack.isHidden = true
             knob.isHidden = true
+            liveTick.isHidden = true
+            behindLabel.text = nil
+            startTimeLabel.text = nil
+            endTimeLabel.text = nil
+            return
+        }
+        let bufferStart = range.start.seconds
+        let liveEdge = bufferStart + range.duration.seconds
+        // Frozen baseline while aiming; live position otherwise.
+        let rawCurrent = (scrubBase ?? item.currentTime().seconds) + pendingScrub
+        let current = max(bufferStart, min(liveEdge, rawCurrent))
+        let behindLive = max(0, liveEdge - current)
+
+        progressTrack.isHidden = false
+        knob.isHidden = false
+
+        let timeFmt = XtreamAPI.epgDisplayFormatter
+        let program = currentProgram ?? EPGStore.shared.current(forStream: currentStream.streamId)
+        if let program, program.end > program.start {
+            // Track = the SHOW. Red tick = where live is in it; knob = you.
+            let duration = program.end.timeIntervalSince(program.start)
+            let now = Date()
+            let liveFrac = max(0, min(1, now.timeIntervalSince(program.start) / duration))
+            let watchingWallClock = now.addingTimeInterval(-behindLive)
+            let knobFrac = max(0, min(1, watchingWallClock.timeIntervalSince(program.start) / duration))
+            progressWidth?.constant = trackWidth * knobFrac
+            liveTick.isHidden = behindLive < 4
+            liveTickX?.constant = trackWidth * liveFrac
+            startTimeLabel.text = timeFmt.string(from: program.start)
+            let minutesLeft = max(0, Int(program.end.timeIntervalSince(now) / 60))
+            endTimeLabel.text = "\(timeFmt.string(from: program.end)) · \(minutesLeft)m left"
+        } else {
+            // No guide data: the track is the rewind buffer, live at the
+            // right edge.
+            let fraction = (current - bufferStart) / max(1, liveEdge - bufferStart)
+            progressWidth?.constant = trackWidth * fraction
+            liveTick.isHidden = behindLive < 4
+            liveTickX?.constant = trackWidth
+            startTimeLabel.text = String(format: "-%d:%02d", Int(liveEdge - bufferStart) / 60,
+                                         Int(liveEdge - bufferStart) % 60)
+            endTimeLabel.text = "LIVE"
+        }
+
+        if abs(pendingScrub) > 1 {
+            behindLabel.text = String(format: "SEEK %@%d:%02d",
+                                      pendingScrub < 0 ? "-" : "+",
+                                      Int(abs(pendingScrub)) / 60, Int(abs(pendingScrub)) % 60)
+        } else if behindLive > 8 {
+            behindLabel.text = String(format: "%d:%02d BEHIND LIVE", Int(behindLive) / 60, Int(behindLive) % 60)
+        } else {
             behindLabel.text = nil
         }
     }
@@ -866,12 +934,15 @@ final class LiveTVPlayerViewController: UIViewController {
         guard let item = player?.currentItem,
               let range = item.seekableTimeRanges.last?.timeRangeValue else {
             pendingScrub = 0
+            scrubBase = nil
             return
         }
         let start = range.start.seconds
         let end = start + range.duration.seconds
-        let target = max(start, min(end - 2, item.currentTime().seconds + pendingScrub))
+        let base = scrubBase ?? item.currentTime().seconds
+        let target = max(start, min(end - 2, base + pendingScrub))
         pendingScrub = 0
+        scrubBase = nil
         player?.seek(to: CMTime(seconds: target, preferredTimescale: 600),
                      toleranceBefore: .zero,
                      toleranceAfter: CMTime(seconds: 1, preferredTimescale: 600))
