@@ -91,20 +91,16 @@ final class LiveTVPlayerViewController: UIViewController {
         loadStream(currentStream)
         setupGestures()
 
-        // Play/pause never reaches pressesBegan on an AVPlayerViewController
-        // (the system consumes it first) — a press-type gesture recognizer
-        // is the reliable route on tvOS.
-        let pp = UITapGestureRecognizer(target: self, action: #selector(playPausePressed))
-        pp.allowedPressTypes = [NSNumber(value: UIPress.PressType.playPause.rawValue)]
-        view.addGestureRecognizer(pp)
-
         #if DEBUG
         if ProcessInfo.processInfo.environment["PRIME_TEST_PAUSE"] == "1" {
+            // Simulate a real press: several delivery channels in quick
+            // succession. The debounce must collapse them to ONE toggle.
             DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
-                Perf.mark("TEST pause fire"); self?.playPausePressed()
+                Perf.mark("TEST pause fire x3"); self?.playPausePressed()
+                self?.playPausePressed(); self?.playPausePressed()
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 16) { [weak self] in
-                Perf.mark("TEST resume fire"); self?.playPausePressed()
+                Perf.mark("TEST resume fire x2"); self?.playPausePressed(); self?.playPausePressed()
             }
         }
         #endif
@@ -113,7 +109,15 @@ final class LiveTVPlayerViewController: UIViewController {
     /// Wall-clock when the user paused; drives catch-up resume.
     private var pausedAtWallClock: Date?
 
+    private var lastPlayPauseAt = Date.distantPast
+
     @objc func playPausePressed() {
+        // One physical press can be delivered through several channels
+        // (UIKit press, window sendEvent, MediaRemote command). Without
+        // dedup they each toggle — pause then instant resume, which reads
+        // as the button doing nothing. First channel wins; echoes ignored.
+        guard Date().timeIntervalSince(lastPlayPauseAt) > 0.35 else { return }
+        lastPlayPauseAt = Date()
         guard let player else { return }
         if player.timeControlStatus != .paused {
             pausedAtWallClock = Date()
@@ -161,13 +165,28 @@ final class LiveTVPlayerViewController: UIViewController {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         let center = MPRemoteCommandCenter.shared()
-        for command in [center.togglePlayPauseCommand, center.playCommand, center.pauseCommand] {
-            command.isEnabled = true
-            remoteTargets.append(command.addTarget { [weak self] _ in
-                Task { @MainActor in self?.playPausePressed() }
-                return .success
-            })
-        }
+        center.togglePlayPauseCommand.isEnabled = true
+        remoteTargets.append(center.togglePlayPauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.playPausePressed() }
+            return .success
+        })
+        // play/pause are SEMANTIC, not toggles — when the same physical
+        // press also arrives as a UIKit event, the state check makes the
+        // second delivery a no-op instead of an un-pause.
+        center.playCommand.isEnabled = true
+        remoteTargets.append(center.playCommand.addTarget { [weak self] _ in
+            Task { @MainActor in
+                if self?.player?.timeControlStatus == .paused { self?.playPausePressed() }
+            }
+            return .success
+        })
+        center.pauseCommand.isEnabled = true
+        remoteTargets.append(center.pauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor in
+                if self?.player?.timeControlStatus != .paused { self?.playPausePressed() }
+            }
+            return .success
+        })
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -718,7 +737,11 @@ final class LiveTVPlayerViewController: UIViewController {
         clockLabel.text = f.string(from: Date())
 
         let paused = player?.timeControlStatus == .paused
-        stateBadge.text = paused ? "  ⏸ PAUSED  " : "  LIVE  "
+        if paused, let since = pausedAtWallClock.map({ Int(Date().timeIntervalSince($0)) }), since >= 1 {
+            stateBadge.text = String(format: "  ⏸ PAUSED · %d:%02d behind  ", since / 60, since % 60)
+        } else {
+            stateBadge.text = paused ? "  ⏸ PAUSED  " : "  LIVE  "
+        }
         stateBadge.backgroundColor = paused ? UIColor(white: 0.25, alpha: 1) : AppTheme.liveRed
 
         if let program = currentProgram ?? EPGStore.shared.current(forStream: currentStream.streamId) {
