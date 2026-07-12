@@ -383,7 +383,11 @@ final class EPGStore {
         let horizon = Date().addingTimeInterval(-6 * 3600)
         for (streamId, programs) in snapshot {
             for program in programs where program.end > horizon {
-                if program.title.lowercased().contains(q) {
+                // Match the description too, not just the title: a fighter,
+                // team, or actor ("mcgregor") lives in the synopsis while the
+                // title is only the event name ("UFC 264").
+                if program.title.lowercased().contains(q)
+                    || (program.desc?.lowercased().contains(q) ?? false) {
                     results.append((streamId, program))
                 }
             }

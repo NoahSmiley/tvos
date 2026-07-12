@@ -552,6 +552,17 @@ final class LiveTVViewController: UIViewController {
                         .filter { seenEventIds.insert($0.streamId).inserted }
                         .sorted { LiveEvents.sortKey($0.name) < LiveEvents.sortKey($1.name) }
                     self.refreshEventsRow()
+
+                    // Fold PPV/event channels into the searchable catalog. They
+                    // load on this later background pass, after saveCatalogCache
+                    // already ran for the shelves — so add them and re-save the
+                    // full mirror. Then hydrate their EPG so program text ("UFC
+                    // 300", fighters named in the synopsis) becomes searchable,
+                    // not just the channel name.
+                    let events = self.eventStreams
+                    for s in events { self.allStreamsCache[s.streamId] = s }
+                    self.saveCatalogCache()
+                    Task { await EPGStore.shared.hydrate(streams: events) }
                 }
 
                 // Resolve placeholder-logo fallbacks once, off-main, before
