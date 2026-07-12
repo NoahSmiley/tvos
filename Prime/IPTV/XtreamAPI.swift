@@ -425,7 +425,8 @@ enum ChannelLineup {
         "NFL NETWORK", "NFL REDZONE", "NFL RED ZONE", "REDZONE", "RED ZONE",
         "NICKELODEON", "NICK JR", "NICK JR.", "NICKTOONS", "NICK TOONS",
         "TEENNICK", "TEEN NICK", "OUTSIDE TV", "OWN", "OXYGEN",
-        "OXYGEN TRUE CRIME", "PARAMOUNT NETWORK", "PBS", "PBS WNET NEW YORK",
+        "OXYGEN TRUE CRIME", "PARAMOUNT NETWORK", "PARAMOUNT+",
+        "PBS", "PBS WNET NEW YORK",
         "POP", "QVC", "SEC NETWORK", "SHOWTIME", "SHOWTIME 2",
         "SMITHSONIAN CHANNEL", "SMITHSONIAN", "SPORTSGRID", "STADIUM",
         "STARZ", "STARZ ENCORE", "SUNDANCE", "SUNDANCETV", "SYFY", "TBS", "TCM",
@@ -437,11 +438,44 @@ enum ChannelLineup {
         "WILLOW CRICKET", "WILLOW CRICKET EXTRA", "MYNETWORKTV"
     ]
 
+    /// The 50 US states + DC, as they appear in provider affiliate names
+    /// ("ABC ALABAMA", "CBS DISTRICT OF COLUMBIA"). The provider carries a
+    /// full per-state affiliate set for each broadcast network; collapsing
+    /// "<NETWORK> <STATE>" to just "<NETWORK>" lets one whitelist entry cover
+    /// all of them instead of 50 rows flooding the lineup.
+    private static let states: [String] = [
+        "ALABAMA", "ALASKA", "ARIZONA", "ARKANSAS", "CALIFORNIA", "COLORADO",
+        "CONNECTICUT", "DELAWARE", "DISTRICT OF COLUMBIA", "FLORIDA", "GEORGIA",
+        "HAWAII", "IDAHO", "ILLINOIS", "INDIANA", "IOWA", "KANSAS", "KENTUCKY",
+        "LOUISIANA", "MAINE", "MARYLAND", "MASSACHUSETTS", "MASSACHUSETTES",
+        "MICHIGAN", "MINNESOTA", "MISSISSIPPI", "MISSOURI", "MONTANA",
+        "NEBRASKA", "NEVADA", "NEW HAMPSHIRE", "NEW JERSEY", "NEW MEXICO",
+        "NEW YORK", "NORTH CAROLINA", "NORTH DAKOTA", "OHIO", "OKLAHOMA",
+        "OREGON", "PENNSYLVANIA", "RHODE ISLAND", "SOUTH CAROLINA",
+        "SOUTH DAKOTA", "TENNESSEE", "TEXAS", "UTAH", "VERMONT", "VIRGINIA",
+        "WASHINGTON", "WEST VIRGINIA", "WISCONSIN", "WYOMING"
+    ]
+
+    /// Strips a trailing US-state qualifier so per-market affiliate feeds
+    /// collapse onto their national network name. "ABC ALABAMA" -> "ABC".
+    /// Only strips when a network name remains, so a channel literally named
+    /// after a state isn't blanked.
+    static func collapseAffiliate(_ base: String) -> String {
+        let upper = base.uppercased()
+        for state in states where upper.hasSuffix(" " + state) {
+            let head = String(upper.dropLast(state.count + 1)).trimmingCharacters(in: .whitespaces)
+            if !head.isEmpty { return head }
+        }
+        return upper
+    }
+
     static func isIncluded(_ providerName: String) -> Bool {
         let base = ChannelNames.base(providerName).uppercased()
         guard !base.isEmpty else { return false }
         for bad in excluded where base.contains(bad) { return false }
-        return exact.contains(base)
+        if exact.contains(base) { return true }
+        // Per-state affiliate ("ABC OHIO") collapses to its network ("ABC").
+        return exact.contains(collapseAffiliate(base))
     }
 
     /// Exclusion-only test for feed variants: a channel's 4K/FHD siblings

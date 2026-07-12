@@ -436,6 +436,16 @@ final class LiveTVViewController: UIViewController {
                 UserDefaults.standard.set(data, forKey: "livetv.catalogMirror")
             }
         }
+
+        // Search reads this instead of the section mirror: the sections are
+        // deduped to one feed per channel (great for the shelves), but search
+        // wants every variant so "paramount" can return all its feeds and the
+        // viewer can pick the right one. allStreamsCache holds the whitelisted
+        // streams *before* dedupeVariants collapses them.
+        let full = Array(allStreamsCache.values)
+        if let fullData = try? JSONEncoder().encode(full), fullData.count < 800_000 {
+            UserDefaults.standard.set(fullData, forKey: "livetv.fullCatalogMirror")
+        }
     }
 
     private func loadAllData() {

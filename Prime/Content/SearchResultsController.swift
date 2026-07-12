@@ -3,6 +3,9 @@ import UIKit
 final class SearchResultsController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegate {
 
     let collectionView: UICollectionView
+    private let emptyLabel = UILabel()
+    /// The current query, so the empty state can name what found nothing.
+    var query: String = ""
     var results: [JellyfinItem] = []
     var channels: [XtreamStream] = []
     var programs: [(stream: XtreamStream, program: LiveProgram)] = []
@@ -44,6 +47,33 @@ final class SearchResultsController: UIViewController, UICollectionViewDataSourc
             collectionView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             collectionView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
+
+        emptyLabel.font = AppTheme.font(22, weight: .medium)
+        emptyLabel.textColor = UIColor(white: 0.5, alpha: 1)
+        emptyLabel.textAlignment = .center
+        emptyLabel.numberOfLines = 0
+        emptyLabel.isHidden = true
+        emptyLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(emptyLabel)
+        NSLayoutConstraint.activate([
+            emptyLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            emptyLabel.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            emptyLabel.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 80),
+            emptyLabel.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -80)
+        ])
+    }
+
+    /// Shows a "nothing found" message when every section is empty, so a query
+    /// that isn't in the lineup reads as "no match" rather than a broken screen.
+    func refreshEmptyState() {
+        let hasResults = !results.isEmpty || !channels.isEmpty
+            || !programs.isEmpty || !recordings.isEmpty
+        if hasResults || query.count < 2 {
+            emptyLabel.isHidden = true
+        } else {
+            emptyLabel.text = "No results for \u{201C}\(query)\u{201D}\nin your channels or library."
+            emptyLabel.isHidden = false
+        }
     }
 
     func numberOfSections(in collectionView: UICollectionView) -> Int { 4 }

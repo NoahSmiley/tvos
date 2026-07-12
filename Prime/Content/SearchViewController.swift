@@ -130,9 +130,19 @@ final class SearchViewController: UIViewController {
         (parent as? RootViewController)?.present(player, animated: true)
     }
 
-    /// The curated live lineup, from the same purge-proof snapshot the Live
-    /// TV page boots from.
+    /// The live lineup search matches against. Prefers the full (pre-dedupe)
+    /// mirror so every feed variant of a channel is findable — searching
+    /// "paramount" should surface all its feeds, not the single deduped one
+    /// the shelves show. Falls back to the section mirror if the full one
+    /// hasn't been written yet (first run after update, before Live TV loads).
     private static func lineupStreams() -> [XtreamStream] {
+        var seen = Set<Int>()
+        if let data = UserDefaults.standard.data(forKey: "livetv.fullCatalogMirror"),
+           let full = try? JSONDecoder().decode([XtreamStream].self, from: data),
+           !full.isEmpty {
+            return full.filter { seen.insert($0.streamId).inserted }
+        }
+
         struct Cache: Codable {
             struct Section: Codable { let name: String; let streams: [XtreamStream] }
             let sections: [Section]
@@ -140,7 +150,6 @@ final class SearchViewController: UIViewController {
         }
         guard let data = UserDefaults.standard.data(forKey: "livetv.catalogMirror"),
               let cache = try? JSONDecoder().decode(Cache.self, from: data) else { return [] }
-        var seen = Set<Int>()
         return cache.sections.flatMap(\.streams).filter { seen.insert($0.streamId).inserted }
     }
 }
@@ -149,12 +158,14 @@ extension SearchViewController: UISearchResultsUpdating {
     func updateSearchResults(for searchController: UISearchController) {
         let query = searchController.searchBar.text ?? ""
         searchTask?.cancel()
+        resultsController.query = query
 
         guard query.count >= 2 else {
             resultsController.results = []
             resultsController.channels = []
             resultsController.programs = []
             resultsController.recordings = []
+            resultsController.refreshEmptyState()
             resultsController.collectionView.reloadData()
             return
         }
@@ -166,9 +177,13 @@ extension SearchViewController: UISearchResultsUpdating {
             // Live results are local and instant.
             let lineup = Self.lineupStreams()
             let q = query.lowercased()
+            // Match the raw provider name too, not just the cleaned display
+            // name: clean() strips prefixes/quality tags, so matching only it
+            // hides feeds whose searchable text lives in the stripped part.
             let channelHits = lineup.filter {
-                ChannelNames.clean($0.name).lowercased().contains(q)
-            }.prefix(12)
+                $0.name.lowercased().contains(q)
+                    || ChannelNames.clean($0.name).lowercased().contains(q)
+            }.prefix(40)
             let byId = Dictionary(uniqueKeysWithValues: lineup.map { ($0.streamId, $0) })
             let programHits = EPGStore.shared.searchPrograms(query: query)
                 .compactMap { hit -> (stream: XtreamStream, program: LiveProgram)? in
@@ -180,6 +195,7 @@ extension SearchViewController: UISearchResultsUpdating {
             resultsController.recordings = DVRStore.all().filter {
                 $0.title.lowercased().contains(q) || $0.channelName.lowercased().contains(q)
             }
+            resultsController.refreshEmptyState()
             resultsController.collectionView.reloadData()
 
             do {
@@ -190,6 +206,7 @@ extension SearchViewController: UISearchResultsUpdating {
                 )
                 if !Task.isCancelled {
                     resultsController.results = response.items
+                    resultsController.refreshEmptyState()
                     resultsController.collectionView.reloadData()
                     resultsController.focusResults()
                 }
@@ -197,6 +214,7 @@ extension SearchViewController: UISearchResultsUpdating {
                 guard !Task.isCancelled else { return }
                 Log.error(.jellyfin, "Search failed: \(error)")
                 resultsController.results = []
+                resultsController.refreshEmptyState()
                 resultsController.collectionView.reloadData()
             }
         }

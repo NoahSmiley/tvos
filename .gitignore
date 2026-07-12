@@ -10,5 +10,8 @@ build-device/
 Prime/Resources/Secrets.plist
 
 
+# Runtime poster cache — a machine-local path pointer, never a repo artifact
+Prime/Resources/PosterCache
+
 # Local Claude Code worktrees/config
 .claude/
